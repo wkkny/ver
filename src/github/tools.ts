@@ -182,7 +182,7 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
       return {
         waiting_for_your_review: show(reviews),
         your_prs_with_problems: myPRs.filter((pr) => pr.notes.length),
-        your_other_open_prs: myPRs.filter((pr) => !pr.notes.length).map((pr) => `${pr.item} ${pr.title}`),
+        your_other_open_prs: myPRs.filter((pr) => !pr.notes.length),
         issues_assigned_to_you: show(assigned),
       };
     },

@@ -65,7 +65,7 @@ export function createButtonHandler({ asUser, invited, connections, github, outb
             return connection && loadEvidence(connection.github, action.repo, action.number, action.checks);
           });
           const lastMessage = history.findLast((message) => message.role === "user")?.content;
-          return await reply(evidence ? await explainFailure(chat, evidence, lastMessage) : NO_LOG);
+          return await reply(`**Why checks failed on #${action.number}**\n${evidence ? await explainFailure(chat, evidence, lastMessage) : NO_LOG}`);
         }
       }
     } catch (error) {

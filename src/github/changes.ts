@@ -1,4 +1,4 @@
-import type { Button, Card } from "../cards.ts";
+import type { Button, Card, Tone } from "../cards.ts";
 import type { GitHubEvent, Item } from "./items.ts";
 
 /** What the user was last told about an item. All times come from GitHub's clock. */
@@ -16,7 +16,9 @@ export type ItemState = {
 };
 
 /** `short` is used when several changes share one message. */
-export type Change = { key: string; title: string; short: string; detail?: string; failedChecks?: true };
+export type Change = { key: string; title: string; short: string; detail?: string; tone?: Tone; failedChecks?: true };
+
+const TONES: Record<string, Tone> = { "❌": "bad", "⚠️": "warning", "✋": "warning", "👀": "warning", "✅": "good", "🎉": "good" };
 
 const escape = (text: string) => text.replace(/[\\*_~|`<>[\]()]/g, "\\$&").replace(/\s+/g, " ");
 const code = (text: string) => `\`${text.replace(/[`\s]+/g, " ").trim()}\``;
@@ -62,7 +64,7 @@ export function findChanges(previous: ItemState, item: Item, me: string, teamReq
   const name = itemName(item);
   const changes: Change[] = [];
   const add = (key: string, icon: string, what: string, detail?: string) =>
-    changes.push({ key, title: `${icon} ${what} ${name}`, short: `${icon} ${what.replace(/ (on|for|of)$/, "")}`, ...(detail && { detail }) });
+    changes.push({ key, title: `${icon} ${what} ${name}`, short: `${icon} ${what.replace(/ (on|for|of)$/, "")}`, ...(detail && { detail }), ...(TONES[icon] && { tone: TONES[icon] }) });
 
   if (previous.isNew && !isMe(item.author?.login)) add(`new:${item.id}`, "🆕", item.type === "pr" ? "New PR" : "New issue", `Opened by ${who(item.author)}`);
   if (previous.newOnly) return changes;
@@ -111,6 +113,7 @@ const who = (actor: Item["author"]) => (actor ? escape(actor.login) : "Someone")
 /** One message for everything that changed on an item. */
 export function changeCard(item: Item, changes: Change[]): Card {
   const [only] = changes;
+  const tone = (["bad", "warning", "good"] as const).find((wanted) => changes.some((change) => change.tone === wanted));
   const buttons: Button[] = [{ label: "Open", url: item.url }];
   if (changes.some((change) => change.failedChecks) && item.sha) {
     buttons.push({ label: "Explain", action: { type: "explain", repo: item.repo, number: item.number, sha: item.sha, checks: item.checks!.failed.slice(0, 5) } });
@@ -122,6 +125,7 @@ export function changeCard(item: Item, changes: Change[]): Card {
       : { title: itemName(item), lines: changes.map(changeLine) }),
     url: item.url,
     footer: item.repo,
+    ...(tone && { tone }),
     buttons,
   };
 }

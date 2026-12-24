@@ -12,11 +12,15 @@ export type Action =
 
 export type Button = { label: string; url: string } | { label: string; action: Action };
 
+export type Tone = "good" | "bad" | "warning";
+
 export type Card = {
   title: string;
   lines: string[];
   url?: string;
   footer?: string;
+  /** Sets the colour of the card's edge. */
+  tone?: Tone;
   buttons?: Button[];
   /** Only one of the buttons can be used. */
   pickOne?: boolean;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadInvited, required } from "../src/config.ts";
 import { createSarvamChat, SarvamError } from "../src/sarvam.ts";
-import { splitMessage } from "../src/text.ts";
+import { splitMessage, toDiscordMarkdown } from "../src/text.ts";
 
 test("splits a 5,000-character reply without losing or breaking words", () => {
   const text = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ").slice(0, 5000);
@@ -14,6 +14,31 @@ test("splits a 5,000-character reply without losing or breaking words", () => {
 test("prefers paragraph breaks and copes with text that has no spaces", () => {
   assert.deepEqual(splitMessage("one two\n\nthree four", 12), ["one two", "three four"]);
   assert.deepEqual(splitMessage("abcdefgh", 3), ["abc", "def", "gh"]);
+});
+
+test("a long code block stays a code block in every message", () => {
+  const code = Array.from({ length: 30 }, (_, i) => `  line ${i}`).join("\n");
+  const parts = splitMessage(`Here:\n\`\`\`ts\n${code}\n\`\`\`\nDone`, 100);
+  assert.ok(parts.length > 2);
+  for (const part of parts) {
+    assert.ok(part.length <= 100);
+    assert.equal(part.match(/```/g)!.length % 2, 0);
+  }
+  for (let i = 0; i < 30; i++) assert.ok(parts.some((part) => part.includes(`\n  line ${i}\n`)));
+});
+
+test("a code block that can't be split at a line still ends", () => {
+  const parts = splitMessage(`\`\`\`\n${"x".repeat(500)}\n\`\`\``, 100);
+  assert.equal(parts.join("").replace(/[^x]/g, "").length, 500);
+  assert.ok(parts.every((part) => part.length <= 100));
+});
+
+test("rewrites Markdown that Discord can't show, and leaves code alone", () => {
+  assert.equal(toDiscordMarkdown("#### Plan **A**\n---\n| PR | Status |\n|---|:--:|\n| #1 | failing |\n| #2 | |\n\nEnd<br>now ![x](https://a.b/c.png)"),
+    "**Plan A**\n- **#1** · Status: failing\n- **#2**\n\nEnd\nnow [x](https://a.b/c.png)");
+  const code = "```\n# comment\n---\n\n\n\n| a | b |\n|---|---|\n```";
+  assert.equal(toDiscordMarkdown(code), code);
+  assert.equal(toDiscordMarkdown("- one\n- two\n\n1. three"), "- one\n- two\n\n1. three");
 });
 
 test("Sarvam errors never include the key or response text", async () => {

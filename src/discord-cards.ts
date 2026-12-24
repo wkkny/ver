@@ -1,11 +1,14 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, type Client } from "discord.js";
-import type { Card, SendCard } from "./cards.ts";
+import type { Card, SendCard, Tone } from "./cards.ts";
+
+const COLOURS: Record<Tone, number> = { good: 0x2da44e, bad: 0xd1242f, warning: 0xbf8700 };
+const DEFAULT_COLOUR = 0x5865f2;
 
 const clip = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
 
 /** `used` holds the positions of buttons that can't be tapped any more. */
 export function renderCard(cardId: string, card: Card, used: number[] = [], result?: string) {
-  const embed = new EmbedBuilder().setTitle(clip(card.title, 256));
+  const embed = new EmbedBuilder().setTitle(clip(card.title, 256)).setColor(card.tone ? COLOURS[card.tone] : DEFAULT_COLOUR);
   const text = [...card.lines, ...(result ? [`**${result}**`] : [])].join("\n");
   if (text) embed.setDescription(clip(text, 4096));
   if (card.url) embed.setURL(card.url);

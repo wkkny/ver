@@ -14,7 +14,7 @@ import { createGitHubTools } from "./github/tools.ts";
 import { createHandler } from "./handler.ts";
 import { createKeyedQueue } from "./queue.ts";
 import { createSarvamChat } from "./sarvam.ts";
-import { splitMessage } from "./text.ts";
+import { splitMessage, toDiscordMarkdown } from "./text.ts";
 
 const CHECK_EVERY_MS = 60_000;
 
@@ -83,7 +83,7 @@ client.on(Events.MessageCreate, (message) => {
     hasAttachment: message.attachments.size > 0,
     text: message.content,
     reply: async (text) => {
-      if (channel.isSendable()) await channel.send(text);
+      if (channel.isSendable()) await channel.send({ content: text, flags: MessageFlags.SuppressEmbeds });
     },
     typing: () => {
       const show = () => void (channel.isSendable() && channel.sendTyping().catch(() => {}));
@@ -105,7 +105,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       ...button,
       update: async (card, used, result) => void (await interaction.editReply(renderCard(button.cardId, card, used, result))),
       reply: async (text) => {
-        for (const part of splitMessage(text)) await interaction.user.send(part);
+        for (const part of splitMessage(toDiscordMarkdown(text))) await interaction.user.send({ content: part, flags: MessageFlags.SuppressEmbeds });
       },
     });
   } catch (error) {

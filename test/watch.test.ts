@@ -32,6 +32,7 @@ test("a failed check is reported once per commit, after every check has finished
   const cards = await check();
   assert.equal(text(cards), '❌ Checks failed on #42 "Fix \\*login\\*"\n1 of 2 checks failed: `unit-tests`');
   assert.deepEqual(cards[0]!.buttons!.map((button) => button.label), ["Open", "Explain", "Mute"]);
+  assert.equal(cards[0]!.tone, "bad");
   restart();
   assert.deepEqual(await check(), []);
   github.checks(pr, { "unit-tests": "RUNNING", lint: "SUCCESS" });
@@ -229,7 +230,7 @@ test("Explain uses the log and the changes, and doesn't guess without a log", as
     kit.github.logs.set(`/repos/${REPO}/actions/jobs/77/logs`, "2026-12-25T10:00:00.0000000Z ##[error]expected redirect");
   }
   assert.match(replies[0]!, /won't guess/);
-  assert.equal(replies[1], "session.ts throws");
+  assert.equal(replies[1], "**Why checks failed on #42**\nsession.ts throws");
   assert.equal(asked.length, 1);
   assert.match(JSON.stringify(asked[0]), /expected redirect[\s\S]*session\.ts/);
 });

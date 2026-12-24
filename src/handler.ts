@@ -1,5 +1,5 @@
 import { createKeyedQueue } from "./queue.ts";
-import { splitMessage } from "./text.ts";
+import { splitMessage, toDiscordMarkdown } from "./text.ts";
 
 export type Incoming = {
   id: string;
@@ -57,7 +57,7 @@ export function createHandler({ invited, answer, logError }: Options) {
       } finally {
         stopTyping();
       }
-      for (const part of splitMessage(text)) await message.reply(part);
+      for (const part of splitMessage(toDiscordMarkdown(text))) await message.reply(part);
     });
   };
 }
