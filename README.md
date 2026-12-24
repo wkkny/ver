@@ -8,4 +8,16 @@ Built with [Sarvam](https://www.sarvam.ai) for the Sarvam hackathon, December 25
 
 ## Status
 
-Just started. We write a short spec for each feature before building it.
+Working today: chat with Ver by Discord DM, in English or Hinglish. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+
+## Run it
+
+You need Node 26, pnpm, a Discord bot token and a Sarvam API key.
+
+```sh
+pnpm install
+cp .env.example .env   # then fill it in
+pnpm start
+```
+
+Run the checks with `pnpm typecheck` and `pnpm test`.
