@@ -1,17 +1,14 @@
 import type { Card, Outbox } from "../cards.ts";
 import type { AsUser } from "../db.ts";
 import type { KeyedQueue } from "../queue.ts";
+import { defineTool as define, type Toolset } from "../tools.ts";
 import type { ToolDefinition } from "../sarvam.ts";
+import { inIndia, parseIndiaTime } from "../time.ts";
 import { GitHubError, type GitHub } from "./api.ts";
 import type { Connections } from "./connection.ts";
 import { loadEvidence, NO_LOG } from "./explain.ts";
 import { listRepos, loadItems, refKey, search } from "./items.ts";
 import { describeWatch, loadMutes, loadWatches, mute, sameRepo, startWatch, stopWatches, unmute, type WatchKind, type WatchRequest } from "./watches.ts";
-
-const define = (name: string, description: string, properties: Record<string, object> = {}, required: string[] = []): ToolDefinition => ({
-  type: "function",
-  function: { name, description, parameters: { type: "object", properties, required } },
-});
 
 const repo = { type: "string", description: "Repo name as the user wrote it, such as my-app or owner/my-app. Leave out if they didn't name one." };
 const number = { type: "integer", description: "PR or issue number" };
@@ -263,20 +260,10 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
 }
 export type GitHubTools = ReturnType<typeof createGitHubTools>;
 
-const toNumber = (value: unknown) => {
+export const toNumber = (value: unknown) => {
   const parsed = Number(String(value ?? "").replace(/^#/, ""));
   return Number.isInteger(parsed) && parsed > 0 && parsed < 2 ** 31 ? parsed : undefined;
 };
-
-export const inIndia = (date: Date) => date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
-
-/** Reads a time as India time, unless it names another offset. */
-export function parseIndiaTime(text: string): Date | undefined {
-  const match = /^(\d{4}-\d\d-\d\d)(?:[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?)?(Z|[+-]\d\d:?\d\d)?$/.exec(text.trim());
-  if (!match) return undefined;
-  const date = new Date(`${match[1]}T${match[2] ?? "09:00"}:00${match[3] ?? "+05:30"}`);
-  return Number.isNaN(date.getTime()) ? undefined : date;
-}
 
 function distance(a: string, b: string): number {
   if (b.includes(a) || a.includes(b)) return Math.abs(a.length - b.length) / 10;

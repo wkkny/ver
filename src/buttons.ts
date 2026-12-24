@@ -3,10 +3,12 @@ import type { ChatStore } from "./chat-store.ts";
 import type { AsUser } from "./db.ts";
 import type { Connections } from "./github/connection.ts";
 import { explainFailure, loadEvidence, NO_LOG } from "./github/explain.ts";
-import { inIndia, type GitHubTools } from "./github/tools.ts";
+import type { GitHubTools } from "./github/tools.ts";
 import { mute } from "./github/watches.ts";
 import type { KeyedQueue } from "./queue.ts";
+import { describeFollowUp, type Reminders } from "./reminders/reminders.ts";
 import type { Chat } from "./sarvam.ts";
+import { inIndia } from "./time.ts";
 
 export type Tap = {
   userId: string;
@@ -22,7 +24,7 @@ type Options = {
   invited: ReadonlySet<string>;
   connections: Connections;
   github: GitHubTools;
-  outbox: Outbox;
+  reminders: Reminders;
   store: ChatStore;
   chat: Chat;
   dailyLimit: (userId: string) => number;
@@ -30,8 +32,10 @@ type Options = {
   logError: (what: string, error: unknown) => void;
 };
 
+const GONE = "This one is already finished, deleted or replaced by a newer reminder.";
+
 /** Handles a tapped button. The card is looked up as the user who tapped, so nobody can use another user's card. */
-export function createButtonHandler({ asUser, invited, connections, github, outbox, store, chat, dailyLimit, exclusive, logError }: Options) {
+export function createButtonHandler({ asUser, invited, connections, github, reminders, store, chat, dailyLimit, exclusive, logError }: Options) {
   return async ({ userId, cardId, index, update, reply }: Tap): Promise<void> => {
     if (!invited.has(userId)) return;
     const claimed = await claimButton(asUser, userId, cardId, index);
@@ -50,6 +54,18 @@ export function createButtonHandler({ asUser, invited, connections, github, outb
           const until = new Date(Date.now() + 24 * 60 * 60 * 1000);
           await mute(asUser, userId, action.repo, action.number, until);
           return await update(card, used, `Muted until ${inIndia(until)}.`);
+        }
+        case "follow_up": {
+          const changed = await reminders.change(userId, action.id, { followUp: action.followUp });
+          return await update(card, used, changed ? `I'll remind you ${describeFollowUp(changed.followUp)}.` : GONE);
+        }
+        case "reminder_done": {
+          const finished = await reminders.finish(userId, action.id, action.due);
+          return await update(card, used, !finished ? GONE : finished.next ? `Done! Next: ${inIndia(finished.next)}.` : "Done! 🎉");
+        }
+        case "snooze": {
+          const until = await reminders.snooze(userId, action.id, action.due, action.minutes);
+          return await update(card, used, until ? `I'll remind you ${inIndia(until)}.` : GONE);
         }
         case "watch": {
           const result: any = await github.startPicked(userId, action.request);

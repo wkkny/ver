@@ -2,7 +2,7 @@ import { Client, Events, GatewayIntentBits, MessageFlags, Partials } from "disco
 import { createAgent } from "./agent.ts";
 import { createButtonHandler } from "./buttons.ts";
 import { createOutbox, usersWithUnsentCards } from "./cards.ts";
-import { createChatStore, deleteOldMessages } from "./chat-store.ts";
+import { createChatStore, deleteOldData } from "./chat-store.ts";
 import { loadInvited, required } from "./config.ts";
 import { createVault } from "./crypto.ts";
 import { connect, createAsUser, migrate } from "./db.ts";
@@ -13,10 +13,14 @@ import { createPoller } from "./github/poller.ts";
 import { createGitHubTools } from "./github/tools.ts";
 import { createHandler } from "./handler.ts";
 import { createKeyedQueue } from "./queue.ts";
+import { createReminders, usersWithDueReminders } from "./reminders/reminders.ts";
+import { createReminderTools } from "./reminders/tools.ts";
 import { createSarvamChat } from "./sarvam.ts";
+import { combineToolsets } from "./tools.ts";
 import { splitMessage, toDiscordMarkdown } from "./text.ts";
 
-const CHECK_EVERY_MS = 60_000;
+const CHECK_GITHUB_EVERY_MS = 60_000;
+const CHECK_REMINDERS_EVERY_MS = 15_000;
 
 // Log only the kind of error. Messages can contain private text.
 const logError = (what: string, error: unknown) =>
@@ -25,7 +29,7 @@ const logError = (what: string, error: unknown) =>
 const db = connect(required(process.env, "DATABASE_URL"), (error) => logError("database", error));
 await migrate(db.transaction);
 
-const cleanUp = () => deleteOldMessages(db.transaction).catch((error) => logError("cleanup", error));
+const cleanUp = () => deleteOldData(db.transaction).catch((error) => logError("cleanup", error));
 await cleanUp();
 setInterval(cleanUp, 24 * 60 * 60 * 1000).unref();
 
@@ -49,27 +53,38 @@ const connections = createConnections({
   signIn: createSignIn(required(process.env, "GITHUB_APP_CLIENT_ID")),
   installUrl: `https://github.com/apps/${required(process.env, "GITHUB_APP_SLUG")}/installations/new`,
 });
-const tools = createGitHubTools({ asUser, connections, outbox, exclusive });
+const github = createGitHubTools({ asUser, connections, outbox, exclusive });
+const reminders = createReminders(asUser);
+const tools = combineToolsets(github, createReminderTools(reminders, outbox));
 const poller = createPoller({ asUser, transaction: db.transaction, connections, outbox, exclusive, invited, logError });
-const tapButton = createButtonHandler({ asUser, invited, connections, github: tools, outbox, store, chat, dailyLimit, exclusive, logError });
+const tapButton = createButtonHandler({ asUser, invited, connections, github, reminders, store, chat, dailyLimit, exclusive, logError });
 const handle = createHandler({ invited, answer: createAgent({ chat, store, dailyLimit, tools, logError }), logError });
 
-let checking: NodeJS.Timeout | undefined;
 async function checkGitHub() {
-  try {
-    await poller.run();
-    for (const userId of await usersWithUnsentCards(db.transaction)) {
-      if (invited.has(userId)) await outbox.flush(userId).catch((error) => logError("card", error));
-    }
-  } catch (error) {
-    logError("watch", error);
+  await poller.run();
+  for (const userId of await usersWithUnsentCards(db.transaction)) {
+    if (invited.has(userId)) await outbox.flush(userId).catch((error) => logError("card", error));
   }
-  checking = setTimeout(checkGitHub, CHECK_EVERY_MS);
+}
+
+async function checkReminders() {
+  for (const userId of await usersWithDueReminders(db.transaction)) {
+    if (!invited.has(userId)) continue;
+    await reminders.sendDue(userId).then(() => outbox.flush(userId)).catch((error) => logError("reminder", error));
+  }
+}
+
+const timers = new Map<string, NodeJS.Timeout>();
+/** Runs a check now and again after each pause. One check never overlaps itself or holds up another. */
+async function repeatCheck(name: string, check: () => Promise<void>, pauseMs: number) {
+  await check().catch((error) => logError(name, error));
+  timers.set(name, setTimeout(() => void repeatCheck(name, check, pauseMs), pauseMs));
 }
 
 client.once(Events.ClientReady, () => {
   console.log("Ver is online");
-  void checkGitHub();
+  void repeatCheck("watch", checkGitHub, CHECK_GITHUB_EVERY_MS);
+  void repeatCheck("reminders", checkReminders, CHECK_REMINDERS_EVERY_MS);
 });
 client.on(Events.Error, (error) => logError("discord", error));
 client.on(Events.MessageCreate, (message) => {
@@ -115,7 +130,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
-    clearTimeout(checking);
+    for (const timer of timers.values()) clearTimeout(timer);
     void Promise.allSettled([client.destroy(), db.close()]).then(() => process.exit(0));
   });
 }

@@ -2,8 +2,12 @@ import type { AsUser, Query, Transaction } from "./db.ts";
 import type { WatchRequest } from "./github/watches.ts";
 import type { FailedCheck } from "./github/items.ts";
 import { createKeyedQueue } from "./queue.ts";
+import type { FollowUp } from "./reminders/reminders.ts";
 
 export type Action =
+  | { type: "follow_up"; id: string; followUp: FollowUp }
+  | { type: "reminder_done"; id: string; due: string }
+  | { type: "snooze"; id: string; due: string; minutes: number }
   | { type: "connect" }
   | { type: "disconnect" }
   | { type: "watch"; request: WatchRequest }
@@ -21,6 +25,8 @@ export type Card = {
   footer?: string;
   /** Sets the colour of the card's edge. */
   tone?: Tone;
+  /** Left out for GitHub, whose cards are deleted when the user disconnects it. */
+  topic?: "reminder";
   buttons?: Button[];
   /** Only one of the buttons can be used. */
   pickOne?: boolean;

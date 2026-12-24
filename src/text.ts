@@ -65,3 +65,6 @@ function openFence(text: string): string | undefined {
   const fences = text.split("\n").filter((line) => line.startsWith("```") && !line.slice(3).includes("```"));
   return fences.length % 2 ? fences.at(-1)!.slice(0, 20) : undefined;
 }
+
+/** Shows text exactly as written, on one line. */
+export const escapeMarkdown = (text: string) => text.replace(/[\\*_~|`<>[\]()]/g, "\\$&").replace(/\s+/g, " ");

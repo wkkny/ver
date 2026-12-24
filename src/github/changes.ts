@@ -1,4 +1,5 @@
 import type { Button, Card, Tone } from "../cards.ts";
+import { escapeMarkdown as escape } from "../text.ts";
 import type { GitHubEvent, Item } from "./items.ts";
 
 /** What the user was last told about an item. All times come from GitHub's clock. */
@@ -20,7 +21,6 @@ export type Change = { key: string; title: string; short: string; detail?: strin
 
 const TONES: Record<string, Tone> = { "❌": "bad", "⚠️": "warning", "✋": "warning", "👀": "warning", "✅": "good", "🎉": "good" };
 
-const escape = (text: string) => text.replace(/[\\*_~|`<>[\]()]/g, "\\$&").replace(/\s+/g, " ");
 const code = (text: string) => `\`${text.replace(/[`\s]+/g, " ").trim()}\``;
 const time = (iso: string) => new Date(iso).getTime();
 
