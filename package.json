@@ -13,10 +13,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "discord.js": "^14.29.0"
+    "discord.js": "^14.29.0",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "typescript": "^7.1.2"
   },
   "packageManager": "pnpm@12.30.1"

@@ -12,12 +12,14 @@ Working today: chat with Ver by Discord DM, in English or Hinglish. Features are
 
 ## Run it
 
-You need Node 26, pnpm, a Discord bot token and a Sarvam API key.
+You need Node 26, pnpm, a Discord bot token, a Sarvam API key and a Postgres 16+ database, such as a free one from [Neon](https://neon.com).
 
 ```sh
 pnpm install
 cp .env.example .env   # then fill it in
 pnpm start
 ```
+
+Ver creates and updates its database tables when it starts. Run only one copy at a time, or people get double replies.
 
 Run the checks with `pnpm typecheck` and `pnpm test`.
