@@ -90,7 +90,7 @@ export function createPoller({ asUser, transaction, connections, outbox, exclusi
       let state = previous && { ...previous, newOnly };
       if (previous?.newOnly && !newOnly && !previous.isNew) state = settle(item);
       state ??= firstSeen(item, new Date(Math.min(...by.map((watch) =>
-        watch.kind === "label" ? watch.createdAt.getTime() : Math.max(watch.createdAt.getTime(), watch.checkedAt.getTime() - SEARCH_DELAY)))), newOnly);
+        watch.kind === "label" ? watch.createdAt.getTime() : Math.max(watch.createdAt.getTime(), watch.checkedAt.getTime() - SEARCH_DELAY)))), { newOnly, wholeRepo: by.some((watch) => watch.kind === "repo") });
 
       if (muted(ref)) {
         if (!previous) save.push({ ref, state });

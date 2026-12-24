@@ -38,13 +38,14 @@ Status: draft for review. Depends on [01](01-foundation.md) and [02](02-discord.
 
 | PRs | Issues |
 |---|---|
-| Review submitted | New issue matching the watch |
-| My review is requested | New comment |
-| New comment | Assigned to me |
-| Checks finished with a failure | Closed or reopened by someone else |
+| New PR in a watched repo | New issue matching the watch |
+| Review submitted | New comment |
+| My review is requested | Assigned to me |
+| New comment | Closed or reopened by someone else |
+| Checks finished with a failure | |
 | Checks pass again after a failure | |
 | Merge conflict appears | |
-| Merged or closed by someone else | |
+| Merged, closed or reopened by someone else | |
 
 ## Rules
 

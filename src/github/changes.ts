@@ -9,9 +9,9 @@ export type ItemState = {
   seenIds: string[];
   checks: { sha: string; ok: boolean } | null;
   conflict: boolean;
-  /** The user hasn't been told about this issue yet. */
+  /** The user hasn't been told about this new item yet. */
   isNew: boolean;
-  /** Only report the issue being new, not what happens to it later. */
+  /** Only report the item being new, not what happens to it later. */
   newOnly: boolean;
 };
 
@@ -41,8 +41,8 @@ export function settle(item: Item, previous?: ItemState): ItemState {
   };
 }
 
-/** The starting state for an item that appeared while a watch was running. Changes before `since` are not news. */
-export function firstSeen(item: Item, since: Date, newOnly: boolean): ItemState {
+/** The starting state for an item that appeared while a watch was running. Changes before `since` are not news. New PRs are news only in a watched repo. */
+export function firstSeen(item: Item, since: Date, { newOnly, wholeRepo }: { newOnly: boolean; wholeRepo: boolean }): ItemState {
   const born = time(item.createdAt) > since.getTime();
   const now = settle(item);
   return {
@@ -51,7 +51,7 @@ export function firstSeen(item: Item, since: Date, newOnly: boolean): ItemState 
     seenIds: [],
     checks: born ? null : now.checks,
     conflict: born ? false : now.conflict,
-    isNew: born && item.type === "issue",
+    isNew: born && (item.type === "issue" || wholeRepo),
     newOnly,
   };
 }
@@ -64,7 +64,7 @@ export function findChanges(previous: ItemState, item: Item, me: string, teamReq
   const add = (key: string, icon: string, what: string, detail?: string) =>
     changes.push({ key, title: `${icon} ${what} ${name}`, short: `${icon} ${what.replace(/ (on|for|of)$/, "")}`, ...(detail && { detail }) });
 
-  if (previous.isNew && !isMe(item.author?.login)) add(`new:${item.id}`, "🆕", "New issue", `Opened by ${who(item.author)}`);
+  if (previous.isNew && !isMe(item.author?.login)) add(`new:${item.id}`, "🆕", item.type === "pr" ? "New PR" : "New issue", `Opened by ${who(item.author)}`);
   if (previous.newOnly) return changes;
 
   const fresh = item.events.filter((event) =>

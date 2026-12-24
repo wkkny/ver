@@ -90,6 +90,21 @@ test("a watched repo reports new issues, assignment, closing and reopening", asy
   assert.match(text(await check()), /carol reopened #18/);
 });
 
+test("a new PR is news in a watched repo, but not under a my-PRs watch or when the user opened it", async () => {
+  const { github, run, check, sent } = await setupGitHub();
+  await run("start_watching", { kind: "repo", repo: "my-app" });
+  await run("start_watching", { kind: "my_prs" }, BOB);
+  github.add(REPO, 7, "PullRequest", "carol");
+  github.add(REPO, 8, "PullRequest", "alice");
+  const forBob = github.add(REPO, 9, "PullRequest", "carol", { reviewers: ["bob"] });
+  github.event(forBob, "ReviewRequestedEvent", "carol", { requestedReviewer: { login: "bob" } });
+  await check();
+  const titles = (id: string) => sent.filter(({ userId }) => userId === id).map(({ card }) => card.title).sort();
+  assert.deepEqual(titles(ALICE), ['🆕 New PR #7 "Title 7"', '🆕 New PR #9 "Title 9"']);
+  assert.deepEqual(titles(BOB), ['👀 Your review is needed on #9 "Title 9"']);
+  assert.deepEqual(await check(), []);
+});
+
 test("a label watch reports only new issues with that label", async () => {
   const { github, run, check } = await setupGitHub();
   github.add(REPO, 1, "Issue", "carol", { labels: ["bug"] });
