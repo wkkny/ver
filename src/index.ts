@@ -1,6 +1,8 @@
 import { Client, Events, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import { createAgent } from "./agent.ts";
+import { createChatStore, deleteOldMessages } from "./chat-store.ts";
 import { loadInvited, required } from "./config.ts";
+import { connect, createAsUser, migrate } from "./db.ts";
 import { createHandler } from "./handler.ts";
 import { createSarvamChat } from "./sarvam.ts";
 
@@ -8,9 +10,21 @@ import { createSarvamChat } from "./sarvam.ts";
 const logError = (what: string, error: unknown) =>
   console.error(`[${what}]`, error instanceof Error ? `${error.constructor.name} ${"code" in error ? error.code : ""}` : "unknown");
 
+const db = connect(required(process.env, "DATABASE_URL"), (error) => logError("database", error));
+await migrate(db.transaction);
+
+const cleanUp = () => deleteOldMessages(db.transaction).catch((error) => logError("cleanup", error));
+await cleanUp();
+setInterval(cleanUp, 24 * 60 * 60 * 1000).unref();
+
+const ownerId = required(process.env, "OWNER_DISCORD_ID");
 const handle = createHandler({
   invited: loadInvited(process.env),
-  answer: createAgent(createSarvamChat(required(process.env, "SARVAM_API_KEY"))),
+  answer: createAgent({
+    chat: createSarvamChat(required(process.env, "SARVAM_API_KEY")),
+    store: createChatStore(createAsUser(db.transaction)),
+    dailyLimit: (userId) => (userId === ownerId ? 300 : 50),
+  }),
   logError,
 });
 
@@ -45,7 +59,7 @@ client.on(Events.MessageCreate, (message) => {
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => void client.destroy().finally(() => process.exit(0)));
+  process.once(signal, () => void Promise.allSettled([client.destroy(), db.close()]).then(() => process.exit(0)));
 }
 
 await client.login(required(process.env, "DISCORD_BOT_TOKEN"));
