@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createHandler, REPLIES, type Incoming } from "../src/handler.ts";
+
+const ALICE = "111111111111111111";
+const BOB = "222222222222222222";
+const STRANGER = "333333333333333333";
+let nextId = 0;
+
+function setup(answer: (userId: string, text: string) => Promise<string> = async (_, text) => `re: ${text}`) {
+  const sent: string[] = [];
+  const asked: string[] = [];
+  const handle = createHandler({
+    invited: new Set([ALICE, BOB]),
+    answer: (userId, text) => (asked.push(text), answer(userId, text)),
+    logError: () => {},
+  });
+  const send = (text: string, extra: Partial<Incoming> = {}) =>
+    handle({
+      id: String(nextId++), userId: ALICE, isBot: false, isDM: true, isVoice: false, hasAttachment: false, text,
+      reply: async (reply) => void sent.push(reply),
+      typing: () => () => {},
+      ...extra,
+    });
+  return { send, sent, asked };
+}
+
+test("answers an invited user", async () => {
+  const { send, sent } = setup();
+  await send("hi");
+  assert.deepEqual(sent, ["re: hi"]);
+});
+
+test("turns away a stranger once and never asks the agent", async () => {
+  const { send, sent, asked } = setup();
+  await send("hi", { userId: STRANGER });
+  await send("hello?", { userId: STRANGER });
+  assert.deepEqual(sent, [REPLIES.notInvited]);
+  assert.deepEqual(asked, []);
+});
+
+test("ignores servers, bots and repeated deliveries", async () => {
+  const { send, sent } = setup();
+  await send("in a server", { isDM: false });
+  await send("from a bot", { isBot: true });
+  await send("once", { id: "same" });
+  await send("once", { id: "same" });
+  assert.deepEqual(sent, ["re: once"]);
+});
+
+test("answers one user's messages in order without holding up others", async () => {
+  const slow = Promise.withResolvers<void>();
+  const { send, sent } = setup(async (_, text) => {
+    if (text === "slow") await slow.promise;
+    return text;
+  });
+  const first = send("slow");
+  const second = send("quick");
+  await send("bob", { userId: BOB });
+  assert.deepEqual(sent, ["bob"]);
+  slow.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(sent, ["bob", "slow", "quick"]);
+});
+
+test("explains a failure and keeps working", async () => {
+  let fail = true;
+  const { send, sent } = setup(async () => {
+    if (fail) throw new Error("down");
+    return "back";
+  });
+  await send("one");
+  fail = false;
+  await send("two");
+  assert.deepEqual(sent, [REPLIES.unavailable, "back"]);
+});
+
+test("says it can't use voice messages or attachments", async () => {
+  const { send, sent, asked } = setup();
+  await send("", { isVoice: true, hasAttachment: true });
+  await send("", { hasAttachment: true });
+  assert.deepEqual(sent, [REPLIES.voice, REPLIES.attachment]);
+  assert.deepEqual(asked, []);
+});
