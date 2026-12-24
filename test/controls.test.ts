@@ -112,6 +112,6 @@ test("a reply about GitHub gets a Connect button only while it isn't connected",
   assert.equal(await answer(ALICE, "about GitHub"), "about GitHub");
   await connections.disconnect(ALICE);
   const reply = await answer(ALICE, "about GitHub");
-  assert.ok(typeof reply !== "string" && reply.controls.buttons?.[0]?.label === "Connect GitHub");
+  assert.ok(typeof reply !== "string" && reply.controls?.buttons?.[0]?.label === "Connect GitHub");
   assert.equal(await answer(ALICE, "hello"), "hello");
 });

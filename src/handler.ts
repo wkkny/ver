@@ -12,6 +12,7 @@ export type Incoming = {
   hasAttachment: boolean;
   text: string;
   reply: (text: string) => Promise<void>;
+  react: (emoji: string) => Promise<void>;
   /** Shows "typing" until the returned function is called. */
   typing: () => () => void;
 };
@@ -61,8 +62,11 @@ export function createHandler({ invited, answer, postCard, logError }: Options) 
       } finally {
         stopTyping();
       }
-      const parts = splitMessage(toDiscordMarkdown(typeof reply === "string" ? reply : reply.text));
-      const last = typeof reply === "string" ? undefined : { title: "", lines: [], text: parts.pop() ?? "", ...reply.controls };
+      const { text, controls, reaction } = typeof reply === "string" ? { text: reply, controls: undefined, reaction: undefined } : reply;
+      // Not awaited: a slow or failed reaction must not hold up the reply.
+      if (reaction) message.react(reaction).catch((error) => logError("reaction", error));
+      const parts = text ? splitMessage(toDiscordMarkdown(text)) : [];
+      const last = controls && { title: "", lines: [], text: parts.pop() ?? "", ...controls };
       for (const part of parts) await message.reply(part);
       if (last) await postCard(message.userId, last);
     });

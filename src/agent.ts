@@ -1,4 +1,5 @@
 import type { ChatStore, Step } from "./chat-store.ts";
+import { REACTION_REMINDER, takeReaction } from "./reactions.ts";
 import type { Chat, ChatMessage } from "./sarvam.ts";
 import { ResultWithControls, type ReplyControls, type Toolset } from "./tools.ts";
 
@@ -47,7 +48,7 @@ function now(date: Date) {
   return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "short" });
 }
 
-export type Answer = string | { text: string; controls: ReplyControls };
+export type Answer = string | { text: string; controls?: ReplyControls; reaction?: string };
 
 type Options = {
   chat: Chat;
@@ -70,10 +71,14 @@ export function createAgent({ chat, store, dailyLimit, tools, logError = () => {
       ...history,
       { role: "user", content: text },
     ];
-    const { reply, steps, controls: fromTool } = await think(userId, messages, languageReminder(text));
-    await store.save(userId, text, reply, steps);
+    const { reply: raw, steps, controls: fromTool } = await think(userId, messages, `${REACTION_REMINDER}\n${languageReminder(text)}`);
+    const taken = takeReaction(raw);
+    const reply = taken.text;
+    // A tool ran, so this was a request or a lookup. A reaction there could look like it was done when it wasn't.
+    const reaction = steps.length ? undefined : taken.reaction;
+    await store.save(userId, text, reply || reaction || "", steps);
     const controls = fromTool ?? (await tools?.suggest?.(userId, reply));
-    return controls ? { text: reply, controls } : reply;
+    return controls || reaction ? { text: reply, ...(controls && { controls }), ...(reaction && { reaction }) } : reply;
   };
 
   async function think(userId: string, messages: ChatMessage[], reminder: string): Promise<{ reply: string; steps: Step[]; controls?: ReplyControls | undefined }> {

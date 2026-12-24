@@ -101,6 +101,7 @@ client.on(Events.MessageCreate, (message) => {
     reply: async (text) => {
       if (channel.isSendable()) await channel.send({ content: text, flags: MessageFlags.SuppressEmbeds });
     },
+    react: async (emoji) => void (await message.react(emoji)),
     typing: () => {
       const show = () => void (channel.isSendable() && channel.sendTyping().catch(() => {}));
       show();

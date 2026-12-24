@@ -21,6 +21,7 @@ function setup(answer: (userId: string, text: string) => Promise<Answer> = async
     handle({
       id: String(nextId++), userId: ALICE, isBot: false, isDM: true, isVoice: false, hasAttachment: false, text,
       reply: async (reply) => void sent.push(reply),
+      react: async (emoji) => void sent.push(`react: ${emoji}`),
       typing: () => () => {},
       ...extra,
     });
@@ -89,4 +90,12 @@ test("a long reply with controls keeps them on its last message", async () => {
   const { send, sent } = setup(async () => ({ text: `${"a".repeat(1500)}\n\n${"b".repeat(1500)}`, controls: { menus: [] } }));
   await send("list");
   assert.deepEqual(sent, ["a".repeat(1500), `card: ${"b".repeat(1500)}`]);
+});
+
+test("reacts to the message, and still replies when the reaction fails", async () => {
+  const { send, sent } = setup(async () => ({ text: "Nice!", reaction: "🎉" }));
+  await send("I shipped it");
+  assert.deepEqual(sent, ["react: 🎉", "Nice!"]);
+  await send("again", { react: async () => { throw new Error("blocked"); } });
+  assert.deepEqual(sent.slice(2), ["Nice!"]);
 });
