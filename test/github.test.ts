@@ -7,8 +7,8 @@ import { createChatStore } from "../src/chat-store.ts";
 import { createVault } from "../src/crypto.ts";
 import { createGitHub, GitHubError } from "../src/github/api.ts";
 import { relevantLog } from "../src/github/explain.ts";
-import { parseIndiaTime } from "../src/github/tools.ts";
 import type { ChatMessage, ToolCall } from "../src/sarvam.ts";
+import { parseIndiaTime } from "../src/time.ts";
 import { ALICE, BOB, setupGitHub } from "./support.ts";
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 200));
@@ -92,7 +92,7 @@ test("the agent runs tools as the user who asked, and stops after 6 steps", asyn
     chat: async (messages, options) => (calls.push([...messages]), { text: "done", toolCalls: options?.tools ? next(calls.length) : [] }),
   });
   assert.equal(await agent((step) => (step === 1 ? [call("list_watches", `{"user_id":"${BOB}"}`), call("nope", "{"), call("constructor", "{}")] : []))(ALICE, "list"), "done");
-  assert.deepEqual(calls[1]!.slice(-3).map((message) => JSON.parse(message.content)), [
+  assert.deepEqual(calls[1]!.slice(-4, -1).map((message) => JSON.parse(message.content)), [
     { watches: [], muted: [] }, { problem: "The arguments were not valid JSON." }, { problem: "There is no such tool." }]);
   assert.deepEqual([...new Set(users)], [ALICE]);
   calls.length = 0;

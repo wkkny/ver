@@ -2,7 +2,11 @@ import type { AsUser, Transaction } from "./db.ts";
 import type { ChatMessage } from "./sarvam.ts";
 
 const HISTORY_LIMIT = 20;
+const STEP_RESULT_LIMIT = 400;
 const TODAY = "(now() at time zone 'Asia/Kolkata')::date";
+
+/** A tool the model used, with the start of its result. */
+export type Step = { name: string; args: string; result: string };
 
 export type ChatStore = ReturnType<typeof createChatStore>;
 
@@ -20,22 +24,34 @@ export function createChatStore(asUser: AsUser) {
         );
         if (!counted.length) return undefined;
         const rows = await query(
-          `select role, content from messages
+          `select id::text, role, content, steps from messages
            where user_id = $1 and created_at > now() - interval '30 days' order by id desc limit $2`,
           [userId, HISTORY_LIMIT],
         );
-        return rows.reverse().map(({ role, content }) => ({ role, content }));
+        return rows.reverse().flatMap(toMessages);
       }),
 
-    save: (userId: string, text: string, reply: string) =>
+    save: (userId: string, text: string, reply: string, steps: Step[] = []) =>
       asUser(userId, async (query) => {
-        await query("insert into messages (user_id, role, content) values ($1, 'user', $2), ($1, 'assistant', $3)", [userId, text, reply]);
+        await query("insert into messages (user_id, role, content, steps) values ($1, 'user', $2, null), ($1, 'assistant', $3, $4)",
+          [userId, text, reply, steps.length ? JSON.stringify(steps.map((step) => ({ ...step, result: step.result.slice(0, STEP_RESULT_LIMIT) }))) : null]);
       }),
   };
 }
 
-export const deleteOldMessages = (transaction: Transaction) =>
+function toMessages({ id, role, content, steps }: { id: string; role: "user" | "assistant"; content: string; steps: Step[] | null }): ChatMessage[] {
+  if (!steps) return [{ role, content }];
+  const calls = steps.map(({ name, args }, i) => ({ id: `past-${id}-${i}`, type: "function" as const, function: { name, arguments: args } }));
+  return [
+    { role: "assistant", content: "", tool_calls: calls },
+    ...steps.map(({ result }, i): ChatMessage => ({ role: "tool", tool_call_id: calls[i]!.id, content: result })),
+    { role, content },
+  ];
+}
+
+export const deleteOldData = (transaction: Transaction) =>
   transaction(async (query) => {
     await query("delete from messages where created_at < now() - interval '30 days'");
+    await query("delete from reminders where done_at < now() - interval '30 days'");
     await query("delete from cards where created_at < now() - interval '30 days'");
   });

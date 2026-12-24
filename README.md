@@ -8,7 +8,7 @@ Built with [Sarvam](https://www.sarvam.ai) for the Sarvam hackathon, December 25
 
 ## Status
 
-Working today: chat with Ver by Discord DM, in English or Hinglish. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you when something changes, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+Working today: chat with Ver by Discord DM, in English or Hinglish. Ask for a reminder, and Ver follows up until it's done. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you when something changes, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
 
 ## Run it
 

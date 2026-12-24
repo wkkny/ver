@@ -50,7 +50,7 @@ Both use the same agent and data.
 | [01](01-foundation.md) | Users, data, privacy, the agent | In review |
 | [02](02-discord.md) | Discord bot | In review |
 | [03](03-github-watch.md) | GitHub watching | In review |
-| 04 | Reminders, daily briefing, Hacker News | To write |
+| [04](04-reminders.md) | Reminders, daily briefing, Hacker News | Reminders in review, rest to write |
 | 05 | Gmail rundown | To write |
 | 06 | Prepared work, approvals, standing permissions | To write |
 | 07 | Mac app | To write |

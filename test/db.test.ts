@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAgent } from "../src/agent.ts";
-import { createChatStore, deleteOldMessages } from "../src/chat-store.ts";
+import { createChatStore, deleteOldData } from "../src/chat-store.ts";
 import { migrate } from "../src/db.ts";
 import { SarvamError, type Chat, type ChatMessage } from "../src/sarvam.ts";
 import { openTestDatabase } from "./support.ts";
@@ -95,6 +95,30 @@ test("deletes messages after 30 days", async () => {
   await store.save(ALICE, "old", "old");
   await transaction((query) => query("update messages set created_at = now() - interval '31 days'"));
   await store.save(ALICE, "new", "new");
-  await deleteOldMessages(transaction);
+  await deleteOldData(transaction);
   assert.deepEqual(await transaction((query) => query("select distinct content from messages")), [{ content: "new" }]);
+});
+
+test("the history shows which tools ran, and a claim with no tool behind it is checked once", async () => {
+  const { store } = await setup();
+  const calls: ChatMessage[][] = [];
+  const replies = [
+    { text: "Reminder set!", toolCalls: [] },
+    { text: "", toolCalls: [{ id: "1", type: "function" as const, function: { name: "create_reminder", arguments: "{}" } }] },
+    { text: "Reminder set!", toolCalls: [] },
+    { text: "Hello", toolCalls: [] },
+  ];
+  const ran: string[] = [];
+  const answer = createAgent({
+    store, dailyLimit: () => 5,
+    chat: async (messages) => (calls.push([...messages]), replies[calls.length - 1]!),
+    tools: { definitions: [], describe: async () => "", run: async (_, name) => (ran.push(name), { created: true }) },
+  });
+  assert.equal(await answer(ALICE, "remind me"), "Reminder set!");
+  assert.deepEqual(ran, ["create_reminder"]);
+  assert.match(JSON.stringify(calls[1]), /No tool ran/);
+  assert.equal(await answer(ALICE, "hi"), "Hello");
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[3]!.map((message) => message.role), ["system", "user", "assistant", "tool", "assistant", "user", "system"]);
+  assert.doesNotMatch(JSON.stringify(calls[3]), /No tool ran/);
 });

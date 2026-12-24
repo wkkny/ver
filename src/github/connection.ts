@@ -142,9 +142,11 @@ export function createConnections({ asUser, vault, signIn, outbox, installUrl, l
   async function disconnect(userId: string) {
     signingIn.get(userId)?.abort();
     await asUser(userId, async (query) => {
-      for (const table of ["connections", "watches", "item_states", "mutes", "cards"]) {
+      for (const table of ["connections", "watches", "item_states", "mutes"]) {
         await query(`delete from ${table} where user_id = $1`, [userId]);
       }
+      await query("update messages set steps = null where user_id = $1 and steps is not null", [userId]);
+      await query("delete from cards where user_id = $1 and card->>'topic' is distinct from 'reminder'", [userId]);
     });
   }
 
