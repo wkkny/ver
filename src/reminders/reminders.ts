@@ -1,10 +1,11 @@
-import { addCard, MAX_DM_FAILURES, type Button, type Card } from "../cards.ts";
+import { addCard, MAX_DM_FAILURES, type Card } from "../cards.ts";
 import type { AsUser, Query, Transaction } from "../db.ts";
 import { escapeMarkdown } from "../text.ts";
 import { inIndia, isWeekend, nextRepeat, type Repeat } from "../time.ts";
 
 export const MAX_ACTIVE = 50;
 const LATE_MS = 5 * 60_000;
+const DAY = 1440;
 
 export type FollowUp = { minutes: number; times: number };
 export type Reminder = {
@@ -42,6 +43,7 @@ export const describeWhen = (reminder: Pick<Reminder, "dueAt" | "repeat">) =>
 
 const PRESETS: { label: string; followUp: FollowUp }[] = [
   { label: "Every 10 minutes", followUp: { minutes: 10, times: 3 } },
+  { label: "Every 30 minutes", followUp: { minutes: 30, times: 3 } },
   { label: "Every hour", followUp: { minutes: 60, times: 3 } },
   { label: "Every day", followUp: { minutes: 1440, times: 3 } },
   { label: "Just once", followUp: { minutes: 60, times: 0 } },
@@ -59,11 +61,18 @@ export function createdCard(reminder: Reminder, suggested: boolean): Card {
       (times ? `If you don't tap Done, I'll remind you ${describeFollowUp(reminder.followUp)}.` : "I'll remind you just once.") +
         (suggested ? " That's my suggestion." : ""),
     ],
-    pickOne: true,
+    buttons: [{ label: "Delete", style: "danger", action: { type: "reminder_delete", id: reminder.id } }],
     ...(suggested && {
-      buttons: PRESETS
-        .filter(({ followUp }) => (times ? followUp.minutes !== minutes || !followUp.times : followUp.times > 0))
-        .map(({ label, followUp }): Button => ({ label, action: { type: "follow_up", id: reminder.id, followUp } })),
+      menus: [{
+        placeholder: "Change how often I follow up",
+        once: true,
+        options: PRESETS
+          .filter(({ followUp }) => (times ? followUp.minutes !== minutes || !followUp.times : followUp.times > 0))
+          .map(({ label, followUp }) => ({
+            label, ...(followUp.times && { description: `Up to ${followUp.times} more times` }),
+            action: { type: "follow_up", id: reminder.id, followUp },
+          })),
+      }],
     }),
   };
 }
@@ -89,10 +98,14 @@ function dueCard(reminder: Reminder, now: Date): Card {
     tone: "warning",
     pickOne: true,
     buttons: [
-      { label: "Done", action: { type: "reminder_done", id: reminder.id, due } },
+      { label: "Done", style: "good", action: { type: "reminder_done", id: reminder.id, due } },
       { label: "In 1 hour", action: { type: "snooze", id: reminder.id, due, minutes: 60 } },
-      { label: "Tomorrow", action: { type: "snooze", id: reminder.id, due, minutes: 1440 } },
     ],
+    menus: [{
+      placeholder: "Another time",
+      options: ([["In 10 minutes", 10], ["In 3 hours", 180], ["Tomorrow", DAY], ["In a week", 7 * DAY]] as const)
+        .map(([label, minutes]) => ({ label, action: { type: "snooze", id: reminder.id, due, minutes } })),
+    }],
   };
 }
 
@@ -174,10 +187,13 @@ export function createReminders(asUser: AsUser, clock: () => Date = () => new Da
       asUser(userId, async (query): Promise<Date | undefined> => {
         const reminder = await lock(query, userId, id);
         if (!reminder || reminder.dueAt.toISOString() !== due) return undefined;
-        // "Tomorrow" is the same time of day as the reminder, not as the tap.
+        // Whole days keep the reminder's time of day, not the time of the tap.
         const now = clock();
         let until = new Date(now.getTime() + minutes * 60_000);
-        if (minutes === 1440) until = nextRepeat(reminder.dueAt, "daily", new Date(Math.max(endOfToday(now), reminder.dueAt.getTime())))!;
+        if (minutes % DAY === 0) {
+          const dayBefore = endOfToday(now) + (minutes / DAY - 1) * DAY * 60_000;
+          until = nextRepeat(reminder.dueAt, "daily", new Date(Math.max(dayBefore, reminder.dueAt.getTime())))!;
+        }
         await query("update reminders set next_at = $3, sent = 0 where user_id = $1 and id = $2", [userId, id, until]);
         return until;
       }),

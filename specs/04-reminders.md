@@ -13,12 +13,12 @@ Status: reminders are ready for review. The daily briefing and Hacker News are s
 > Pay the electricity bill
 > Sat 26 Dec, 9:00 am
 > If you don't tap Done, I'll remind you every hour, up to 3 more times. That's my suggestion.
-> **[Every 10 minutes] [Every day] [Just once]**
+> **[Change how often I follow up ▾] [Delete]**
 
 **When it's due**
 
 > ⏰ **Pay the electricity bill**
-> **[Done] [In 1 hour] [Tomorrow]**
+> **[Done] [In 1 hour] [Another time ▾]**
 
 **Following up**
 

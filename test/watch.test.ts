@@ -31,7 +31,7 @@ test("a failed check is reported once per commit, after every check has finished
   github.checks(pr, { "unit-tests": "FAILURE", lint: "SUCCESS" });
   const cards = await check();
   assert.equal(text(cards), '❌ Checks failed on #42 "Fix \\*login\\*"\n1 of 2 checks failed: `unit-tests`');
-  assert.deepEqual(cards[0]!.buttons!.map((button) => button.label), ["Open", "Explain", "Mute"]);
+  assert.deepEqual(cards[0]!.buttons!.map((button) => button.label), ["Open", "Explain"]);
   assert.equal(cards[0]!.tone, "bad");
   restart();
   assert.deepEqual(await check(), []);
@@ -127,7 +127,7 @@ test("two watches on one item give one alert, and a single-item watch ends when 
   assert.equal((await check()).length, 1);
   github.close(issue, "alice");
   assert.equal(text(await check()), '#18 "Title 18" is closed\nI\'ve stopped watching it.');
-  assert.equal((await run("list_watches")).watches.length, 1);
+  assert.equal((await run("list_watches")).result.watches.length, 1);
 });
 
 test("muted changes arrive as one summary when the mute ends", async () => {
@@ -210,7 +210,7 @@ test("an unclear repo name offers the closest matches, and tapping one twice act
   await press(ALICE, 1);
   assert.equal(results.length, 1);
   assert.match(results[0]!, /^Watching all PRs and issues in alice\/my-ap[pi]\. 0 open now\.$/);
-  assert.equal((await kit.run("list_watches")).watches.length, 1);
+  assert.equal((await kit.run("list_watches")).result.watches.length, 1);
 });
 
 test("Explain uses the log and the changes, and doesn't guess without a log", async () => {

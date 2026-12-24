@@ -1,11 +1,22 @@
 import { createPublicKey, verify } from "node:crypto";
 import { REPLIES } from "./handler.ts";
 
-export const WELCOME = `Hi, I'm Ver. I help you stop putting things off, in English or Hinglish.
+export type Message = { content: string; components?: object[] };
 
-I can remind you about things until they are done, watch your GitHub PRs and issues, explain failed checks, break a task into small steps, and write drafts for you to copy. Try "remind me to stretch in 20 minutes" or "connect GitHub". Email is coming soon.
+const button = (label: string, custom_id: string, style: number) => ({ type: 2, label, custom_id, style });
 
-So, what have you been avoiding?`;
+export const WELCOME: Message = {
+  content: `**Hi, I'm Ver.** I help you stop putting things off, in English or Hinglish.
+
+- ⏰ I remind you until it's done
+- 👀 I watch your GitHub PRs and issues
+- 🔍 I explain why checks failed
+- ✍️ I break tasks into small steps and write drafts
+
+Email is coming soon. So, what have you been avoiding?`,
+  // The bot handles these buttons, so they work while it is running.
+  components: [{ type: 1, components: [button("Set a reminder", "start:reminder", 1), button("Connect GitHub", "start:connect", 2)] }],
+};
 
 const MAX_AGE_SECONDS = 15 * 60; // Discord retries failed events for up to 10 minutes.
 const ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
@@ -13,7 +24,7 @@ const ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 type Options = {
   publicKey: string;
   invited: ReadonlySet<string>;
-  sendDM: (userId: string, text: string) => Promise<void>;
+  sendDM: (userId: string, message: Message) => Promise<void>;
   now?: () => number;
 };
 
@@ -40,7 +51,7 @@ export function createWelcomeHandler({ publicKey, invited, sendDM, now = Date.no
     const userId = payload.event?.data?.user?.id;
     if (payload.type === 1 && payload.event?.type === "APPLICATION_AUTHORIZED" && userId) {
       try {
-        await sendDM(userId, invited.has(userId) ? WELCOME : REPLIES.notInvited);
+        await sendDM(userId, invited.has(userId) ? WELCOME : { content: REPLIES.notInvited });
       } catch {
         return new Response(null, { status: 500 }); // Discord will retry.
       }
@@ -60,8 +71,8 @@ export function createSendDM(token: string, fetchFn: typeof fetch = fetch) {
     if (!response.ok) throw new Error(`Discord returned HTTP ${response.status}`);
     return response.json();
   };
-  return async (userId: string, content: string) => {
+  return async (userId: string, message: Message) => {
     const channel = await post("/users/@me/channels", { recipient_id: userId });
-    await post(`/channels/${channel.id}/messages`, { content, allowed_mentions: { parse: [] } });
+    await post(`/channels/${channel.id}/messages`, { ...message, allowed_mentions: { parse: [] } });
   };
 }

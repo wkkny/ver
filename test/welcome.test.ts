@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
 import { REPLIES } from "../src/handler.ts";
-import { createSendDM, createWelcomeHandler, WELCOME } from "../src/welcome.ts";
+import { createSendDM, createWelcomeHandler, WELCOME, type Message } from "../src/welcome.ts";
 
 const ALICE = "111111111111111111";
 const STRANGER = "333333333333333333";
@@ -22,7 +22,7 @@ function request(payload: unknown, { age = 0, tamper = false } = {}) {
 }
 
 function setup(fail = false) {
-  const sent: [string, string][] = [];
+  const sent: [string, Message][] = [];
   const handle = createWelcomeHandler({
     publicKey: publicHex,
     invited: new Set([ALICE]),
@@ -38,7 +38,7 @@ test("welcomes an invited user who adds Ver, and tells others it is invite-only"
   const { handle, sent } = setup();
   assert.equal((await handle(request(added(ALICE)))).status, 204);
   assert.equal((await handle(request(added(STRANGER)))).status, 204);
-  assert.deepEqual(sent, [[ALICE, WELCOME], [STRANGER, REPLIES.notInvited]]);
+  assert.deepEqual(sent, [[ALICE, WELCOME], [STRANGER, { content: REPLIES.notInvited }]]);
 });
 
 test("answers Discord's ping and ignores other events", async () => {
@@ -66,7 +66,7 @@ test("opens a DM and sends without allowing pings", async () => {
     calls.push({ url, body: JSON.parse(init.body as string) });
     return Response.json({ id: "42" });
   }) as unknown as typeof fetch;
-  await createSendDM("token", fake)(ALICE, "hi");
+  await createSendDM("token", fake)(ALICE, { content: "hi" });
   assert.equal(calls[0]!.body.recipient_id, ALICE);
   assert.match(calls[1]!.url, /\/channels\/42\/messages$/);
   assert.deepEqual(calls[1]!.body.allowed_mentions, { parse: [] });

@@ -1,7 +1,7 @@
-import type { Card, Outbox } from "../cards.ts";
+import type { Button, Card, Outbox } from "../cards.ts";
 import type { AsUser } from "../db.ts";
 import type { KeyedQueue } from "../queue.ts";
-import { defineTool as define, type Toolset } from "../tools.ts";
+import { defineTool as define, ResultWithControls, type Toolset } from "../tools.ts";
 import type { ToolDefinition } from "../sarvam.ts";
 import { inIndia, parseIndiaTime } from "../time.ts";
 import { GitHubError, type GitHub } from "./api.ts";
@@ -44,7 +44,10 @@ type Options = {
 };
 
 type Args = Record<string, any>;
-const NOT_CONNECTED = { problem: "GitHub isn't connected. Offer to connect it with connect_github." };
+const NOT_CONNECTED = new ResultWithControls(
+  { problem: "GitHub isn't connected. Say so in one sentence. A Connect GitHub button is added to your reply." },
+  { buttons: [{ label: "Connect GitHub", style: "main", action: { type: "connect" } }] },
+);
 
 export function createGitHubTools({ asUser, connections, outbox, exclusive }: Options) {
   /** Finds the repo the user meant. With no exact match, returns the closest names. */
@@ -68,7 +71,8 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
   }
 
   const tools: Record<string, (userId: string, args: Args) => Promise<unknown>> = {
-    connect_github: (userId) => connections.begin(userId),
+    // A new sign-in cancels the last code, and the model may call this twice. So only a tap starts one.
+    connect_github: async (userId) => (await connections.get(userId).catch(() => undefined)) ? connections.begin(userId) : NOT_CONNECTED,
 
     async disconnect_github(userId) {
       if (!(await connections.status(userId))) return { problem: "GitHub isn't connected." };
@@ -118,15 +122,21 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
       return watch(userId, connection.github, request, repos);
     },
 
-    list_watches: (userId) =>
-      asUser(userId, async (query) => ({
-        watches: (await loadWatches(query, userId)).map((entry) => ({
-          id: entry.id, watching: describeWatch(entry), ...(entry.paused && { paused: "Ver can't see this repo" }),
-        })),
-        muted: (await loadMutes(query, userId)).filter((entry) => entry.until > new Date()).map((entry) => ({
-          what: (entry.repo || "everything") + (entry.number ? `#${entry.number}` : ""), until: inIndia(entry.until),
-        })),
-      })),
+    async list_watches(userId) {
+      const { watches, mutes } = await asUser(userId, async (query) => ({
+        watches: await loadWatches(query, userId),
+        mutes: (await loadMutes(query, userId)).filter((entry) => entry.until > new Date()),
+      }));
+      const result = {
+        watches: watches.map((entry) => ({ id: entry.id, watching: describeWatch(entry), ...(entry.paused && { paused: "Ver can't see this repo" }) })),
+        muted: mutes.map((entry) => ({ what: (entry.repo || "everything") + (entry.number ? `#${entry.number}` : ""), until: inIndia(entry.until) })),
+      };
+      if (!watches.length) return result;
+      return new ResultWithControls(result, {
+        ...(mutes.length && { buttons: [{ label: "Unmute all", action: { type: "unmute" as const, repo: null, number: 0 } }] }),
+        menus: [{ placeholder: "Stop watching", options: watches.map((entry) => ({ label: describeWatch(entry), action: { type: "stop_watch" as const, id: entry.id } })) }],
+      });
+    },
 
     async stop_watching(userId, args) {
       const watches = await asUser(userId, (query) => loadWatches(query, userId));
@@ -144,7 +154,10 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
       const target = await findMuteTarget(userId, args);
       if ("problem" in target) return target;
       await mute(asUser, userId, target.repo, target.number, until);
-      return { muted: (target.repo || "everything") + (target.number ? `#${target.number}` : ""), until: inIndia(until) };
+      return new ResultWithControls(
+        { muted: (target.repo || "everything") + (target.number ? `#${target.number}` : ""), until: inIndia(until) },
+        { buttons: [{ label: "Unmute", action: { type: "unmute", repo: target.repo, number: target.number } }] },
+      );
     },
 
     async unmute_alerts(userId, args) {
@@ -176,12 +189,27 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
         ...(item.conflict ? ["merge conflict"] : []),
         ...(item.changesRequested ? ["changes requested"] : []),
       ]);
-      return {
+      const failing = mine!.map((ref) => items.get(refKey(ref))).filter((item) => item?.sha && item.checks?.failed.length);
+      const toReview = show(reviews).slice(0, 4).map(({ item, url }): Button => ({ label: `Review #${item.split("#")[1]}`, url }));
+      const result = {
         waiting_for_your_review: show(reviews),
         your_prs_with_problems: myPRs.filter((pr) => pr.notes.length),
         your_other_open_prs: myPRs.filter((pr) => !pr.notes.length),
         issues_assigned_to_you: show(assigned),
       };
+      if (!failing.length && !toReview.length) return result;
+      return new ResultWithControls(result, {
+        ...(toReview.length && { buttons: toReview }),
+        ...(failing.length && {
+          menus: [{
+            placeholder: "Explain failed checks",
+            options: failing.map((item) => ({
+              label: `#${item!.number} ${item!.title}`, description: item!.repo,
+              action: { type: "explain" as const, repo: item!.repo, number: item!.number, sha: item!.sha!, checks: item!.checks!.failed.slice(0, 5) },
+            })),
+          }],
+        }),
+      });
     },
 
     async read_failed_checks(userId, args) {
@@ -241,11 +269,16 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
       });
     },
 
+    async suggest(userId: string, reply: string) {
+      if (!/github/i.test(reply) || (await connections.status(userId))) return undefined;
+      return NOT_CONNECTED.controls;
+    },
+
     /** Runs a watch the user picked with a button. */
     startPicked: (userId: string, request: WatchRequest) =>
       exclusive(userId, async () => {
         const connection = await connections.get(userId);
-        if (!connection) return NOT_CONNECTED;
+        if (!connection) return { problem: "GitHub isn't connected any more." };
         const repos = await listRepos(connection.github);
         if (!repos.some((name) => sameRepo(name, request.repo))) return { problem: "I can't see that repo any more." };
         return watch(userId, connection.github, request, repos);
@@ -253,7 +286,7 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
 
     async describe(userId: string): Promise<string> {
       const status = await connections.status(userId);
-      if (!status) return "GitHub: not connected.";
+      if (!status) return "GitHub: not connected. If the user wants something from GitHub, say in one short sentence that they need to connect it first. A Connect GitHub button is added to your reply.";
       return status.broken ? "GitHub: the user must sign in again. Use connect_github." : `GitHub: connected as ${status.login}.`;
     },
   };

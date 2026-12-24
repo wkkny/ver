@@ -37,6 +37,7 @@ The time is saved now. The briefing itself arrives with spec 04.
 - **D7.** After a tap, the card shows the result, and its action can't run twice.
 - **D8.** Ver replies in the language of the user's latest message. Names, code and titles are not translated.
 - **D9.** Text from outside, such as PR titles, can never ping anyone.
+- **D10.** When a reply lists things the user can act on, it has buttons or a dropdown for that: finish or delete reminders, stop watching, unmute, or explain failed checks. Using one works once and shows the result.
 
 ## When things go wrong
 

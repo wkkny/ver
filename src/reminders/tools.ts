@@ -1,5 +1,5 @@
 import type { Outbox } from "../cards.ts";
-import { defineTool, type Args, type Toolset } from "../tools.ts";
+import { defineTool, ResultWithControls, type Args, type Toolset } from "../tools.ts";
 import { inIndia, parseIndiaTime, REPEATS, type Repeat } from "../time.ts";
 import { createdCard, describeFollowUp, describeWhen, MAX_ACTIVE, type FollowUp, type NewReminder, type Reminder, type Reminders } from "./reminders.ts";
 
@@ -100,7 +100,24 @@ export function createReminderTools(reminders: Reminders, outbox: Outbox, clock:
     },
 
     async list_reminders(userId) {
-      return { reminders: (await reminders.list(userId)).map(show) };
+      const all = await reminders.list(userId);
+      if (!all.length) return { reminders: [] };
+      // Finishing a repeat that isn't due yet would skip it.
+      const open = all.filter((reminder) => reminder.repeat === "none" || reminder.dueAt <= clock());
+      const option = (reminder: Reminder) => ({ label: reminder.text, description: describeWhen(reminder) });
+      return new ResultWithControls({ reminders: all.map(show) }, {
+        topic: "reminder",
+        menus: [
+          ...(open.length ? [{
+            placeholder: "Mark one as done",
+            options: open.slice(0, 25).map((reminder) => ({ ...option(reminder), action: { type: "reminder_done" as const, id: reminder.id, due: reminder.dueAt.toISOString() } })),
+          }] : []),
+          {
+            placeholder: "Delete one",
+            options: all.slice(0, 25).map((reminder) => ({ ...option(reminder), action: { type: "reminder_delete" as const, id: reminder.id } })),
+          },
+        ],
+      });
     },
 
     async change_reminder(userId, args) {

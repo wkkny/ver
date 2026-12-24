@@ -11,24 +11,38 @@ export type Action =
   | { type: "connect" }
   | { type: "disconnect" }
   | { type: "watch"; request: WatchRequest }
-  | { type: "mute"; repo: string; number: number }
+  | { type: "mute"; repo: string; number: number; minutes?: number }
+  | { type: "unmute"; repo: string | null; number: number }
+  | { type: "stop_watch"; id: string }
+  | { type: "reminder_delete"; id: string }
   | { type: "explain"; repo: string; number: number; sha: string; checks: FailedCheck[] };
 
-export type Button = { label: string; url: string } | { label: string; action: Action };
+export type Button = { label: string; url: string } | { label: string; action: Action; style?: "main" | "good" | "danger" };
+
+/** A dropdown. Each choice runs its own action. */
+export type Menu = {
+  placeholder: string;
+  options: { label: string; description?: string; action: Action }[];
+  /** The options are alternatives, so picking one uses up the menu. Otherwise only the picked option goes away. */
+  once?: boolean;
+};
+
+export type Controls = { buttons?: Button[]; menus?: Menu[] };
 
 export type Tone = "good" | "bad" | "warning";
 
-export type Card = {
+export type Card = Controls & {
   title: string;
   lines: string[];
+  /** Sends an ordinary message with this text instead of a card. */
+  text?: string;
   url?: string;
   footer?: string;
   /** Sets the colour of the card's edge. */
   tone?: Tone;
   /** Left out for GitHub, whose cards are deleted when the user disconnects it. */
   topic?: "reminder";
-  buttons?: Button[];
-  /** Only one of the buttons can be used. */
+  /** Only one button or option can be used. */
   pickOne?: boolean;
 };
 
@@ -71,21 +85,39 @@ export function createOutbox(asUser: AsUser, send: SendCard) {
   };
 }
 
-/** Marks a button as used. Returns its action, or undefined if it was used before or isn't this user's. */
-export const claimButton = (asUser: AsUser, userId: string, cardId: string, index: number) =>
+const MENU_STEP = 100;
+
+/** Buttons are numbered from 0. Options of the first menu start at 100, of the second at 200. */
+export const optionIndex = (menu: number, option: number) => (menu + 1) * MENU_STEP + option;
+
+function findControl(card: Card, index: number): { action: Action; menu?: number } | undefined {
+  if (index < MENU_STEP) {
+    const button = card.buttons?.[index];
+    return button && "action" in button ? { action: button.action } : undefined;
+  }
+  const menu = Math.floor(index / MENU_STEP) - 1;
+  const option = card.menus?.[menu]?.options[index % MENU_STEP];
+  return option && { action: option.action, menu };
+}
+
+export function isUsed(card: Card, index: number, tapped: number[]): boolean {
+  if (tapped.includes(index) || (card.pickOne && tapped.length > 0)) return true;
+  const menu = Math.floor(index / MENU_STEP) - 1;
+  return Boolean(card.menus?.[menu]?.once) && tapped.some((used) => Math.floor(used / MENU_STEP) - 1 === menu);
+}
+
+/** Marks a button or option as used. Returns its action, or undefined if it was used before or isn't this user's. */
+export const claimControl = (asUser: AsUser, userId: string, cardId: string, index: number) =>
   asUser(userId, async (query): Promise<{ action: Action; card: Card; tapped: number[] } | undefined> => {
-    const [row] = await query(
-      `update cards set tapped = array_append(tapped, $3)
-       where user_id = $1 and id = $2 and not $3 = any(tapped)
-         and not (coalesce((card->>'pickOne')::boolean, false) and cardinality(tapped) > 0)
-         and card->'buttons'->$3->'action' is not null
-       returning card, tapped`,
-      [userId, cardId, index],
-    );
-    return row && { action: row.card.buttons[index].action, card: row.card, tapped: row.tapped };
+    const [row] = await query("select card, tapped from cards where user_id = $1 and id = $2 for update", [userId, cardId]);
+    const control = row && findControl(row.card, index);
+    if (!control || isUsed(row.card, index, row.tapped)) return undefined;
+    const tapped = [...row.tapped, index];
+    await query("update cards set tapped = $3 where user_id = $1 and id = $2", [userId, cardId, tapped]);
+    return { action: control.action, card: row.card, tapped };
   });
 
-export const releaseButton = (asUser: AsUser, userId: string, cardId: string, index: number) =>
+export const releaseControl = (asUser: AsUser, userId: string, cardId: string, index: number) =>
   asUser(userId, (query) =>
     query("update cards set tapped = array_remove(tapped, $3) where user_id = $1 and id = $2", [userId, cardId, index]));
 
