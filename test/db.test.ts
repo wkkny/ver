@@ -1,29 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PGlite } from "@electric-sql/pglite";
 import { createAgent } from "../src/agent.ts";
 import { createChatStore, deleteOldMessages } from "../src/chat-store.ts";
-import { createAsUser, migrate, type Transaction } from "../src/db.ts";
+import { migrate } from "../src/db.ts";
 import { SarvamError, type Chat, type ChatMessage } from "../src/sarvam.ts";
+import { openTestDatabase } from "./support.ts";
 
 const ALICE = "111111111111111111";
 const BOB = "222222222222222222";
 
-/** A real Postgres running inside the test. */
 async function setup() {
-  const lite = new PGlite();
-  const transaction: Transaction = (run) =>
-    lite.transaction((tx) =>
-      run(async (sql, params) => (params ? (await tx.query(sql, params)).rows : ((await tx.exec(sql)).at(-1)?.rows ?? []))),
-    ) as Promise<any>;
-  await migrate(transaction);
-  const asUser = createAsUser(transaction);
+  const { transaction, asUser } = await openTestDatabase();
   return { transaction, asUser, store: createChatStore(asUser) };
 }
 
 function recorder(reply: (count: number) => string = () => "ok") {
   const calls: ChatMessage[][] = [];
-  const chat: Chat = async (messages) => (calls.push(messages), reply(calls.length));
+  const chat: Chat = async (messages) => (calls.push([...messages]), { text: reply(calls.length), toolCalls: [] });
   return { calls, chat };
 }
 
@@ -69,7 +62,7 @@ test("a conversation survives a restart and stays separate for each user", async
   await start()(BOB, "hello");
   await start()(ALICE, "again");
   assert.doesNotMatch(JSON.stringify(calls[1]), /my secret/);
-  assert.deepEqual(calls[2]!.slice(1).map((message) => message.content), ["my secret", "ok", "again"]);
+  assert.deepEqual(calls[2]!.filter((message) => message.role !== "system").map((message) => message.content), ["my secret", "ok", "again"]);
 });
 
 test("a failed request is not added to the conversation", async () => {

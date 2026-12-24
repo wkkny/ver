@@ -8,7 +8,7 @@ Built with [Sarvam](https://www.sarvam.ai) for the Sarvam hackathon, December 25
 
 ## Status
 
-Working today: chat with Ver by Discord DM, in English or Hinglish. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+Working today: chat with Ver by Discord DM, in English or Hinglish. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you when something changes, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
 
 ## Run it
 
@@ -19,6 +19,8 @@ pnpm install
 cp .env.example .env   # then fill it in
 pnpm start
 ```
+
+You also need a [GitHub App](https://github.com/settings/apps/new) with **Enable Device Flow** on, webhooks off, and read-only access to Actions, Checks, Commit statuses, Contents, Issues and Pull requests. Install it on the repos Ver may see.
 
 Ver creates and updates its database tables when it starts. Run only one copy at a time, or people get double replies.
 
