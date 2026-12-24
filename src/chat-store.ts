@@ -11,7 +11,7 @@ export function createChatStore(asUser: AsUser) {
     /** Counts one request and returns recent messages, or undefined if today's limit is used up. */
     start: (userId: string, dailyLimit: number) =>
       asUser(userId, async (query): Promise<ChatMessage[] | undefined> => {
-        await query("insert into users (id) values ($1) on conflict do nothing", [userId]);
+        await query("insert into users (id) values ($1) on conflict (id) do update set dm_failures = 0", [userId]);
         const counted = await query(
           `insert into usage (user_id, day, requests) values ($1, ${TODAY}, 1)
            on conflict (user_id, day) do update set requests = usage.requests + 1 where usage.requests < $2
@@ -35,4 +35,7 @@ export function createChatStore(asUser: AsUser) {
 }
 
 export const deleteOldMessages = (transaction: Transaction) =>
-  transaction((query) => query("delete from messages where created_at < now() - interval '30 days'"));
+  transaction(async (query) => {
+    await query("delete from messages where created_at < now() - interval '30 days'");
+    await query("delete from cards where created_at < now() - interval '30 days'");
+  });

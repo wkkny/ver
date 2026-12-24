@@ -1,0 +1,77 @@
+import { claimButton, releaseButton, type Card, type Outbox } from "./cards.ts";
+import type { ChatStore } from "./chat-store.ts";
+import type { AsUser } from "./db.ts";
+import type { Connections } from "./github/connection.ts";
+import { explainFailure, loadEvidence, NO_LOG } from "./github/explain.ts";
+import { inIndia, type GitHubTools } from "./github/tools.ts";
+import { mute } from "./github/watches.ts";
+import type { KeyedQueue } from "./queue.ts";
+import type { Chat } from "./sarvam.ts";
+
+export type Tap = {
+  userId: string;
+  cardId: string;
+  index: number;
+  /** Redraws the card with used buttons turned off, and an optional line about the result. */
+  update: (card: Card, used: number[], result?: string) => Promise<void>;
+  reply: (text: string) => Promise<void>;
+};
+
+type Options = {
+  asUser: AsUser;
+  invited: ReadonlySet<string>;
+  connections: Connections;
+  github: GitHubTools;
+  outbox: Outbox;
+  store: ChatStore;
+  chat: Chat;
+  dailyLimit: (userId: string) => number;
+  exclusive: KeyedQueue;
+  logError: (what: string, error: unknown) => void;
+};
+
+/** Handles a tapped button. The card is looked up as the user who tapped, so nobody can use another user's card. */
+export function createButtonHandler({ asUser, invited, connections, github, outbox, store, chat, dailyLimit, exclusive, logError }: Options) {
+  return async ({ userId, cardId, index, update, reply }: Tap): Promise<void> => {
+    if (!invited.has(userId)) return;
+    const claimed = await claimButton(asUser, userId, cardId, index);
+    if (!claimed) return;
+    const { action, card, tapped } = claimed;
+    const used = card.pickOne ? card.buttons!.map((_, i) => i) : tapped;
+    try {
+      switch (action.type) {
+        case "connect":
+          await exclusive(userId, () => connections.begin(userId));
+          return await update(card, used);
+        case "disconnect":
+          await exclusive(userId, () => connections.disconnect(userId));
+          return await update(card, used, "Disconnected. Your GitHub data is deleted from Ver.");
+        case "mute": {
+          const until = new Date(Date.now() + 24 * 60 * 60 * 1000);
+          await mute(asUser, userId, action.repo, action.number, until);
+          return await update(card, used, `Muted until ${inIndia(until)}.`);
+        }
+        case "watch": {
+          const result: any = await github.startPicked(userId, action.request);
+          return await update(card, used, result.problem ?? `Watching ${result.started}. ${result.open_now} open now.`);
+        }
+        case "explain": {
+          await update(card, used);
+          const limit = dailyLimit(userId);
+          const history = await store.start(userId, limit);
+          if (!history) return await reply(`You've used all ${limit} of today's messages. The count resets at midnight, India time.`);
+          const evidence = await exclusive(userId, async () => {
+            const connection = await connections.get(userId);
+            return connection && loadEvidence(connection.github, action.repo, action.number, action.checks);
+          });
+          const lastMessage = history.findLast((message) => message.role === "user")?.content;
+          return await reply(evidence ? await explainFailure(chat, evidence, lastMessage) : NO_LOG);
+        }
+      }
+    } catch (error) {
+      logError("button", error);
+      await releaseButton(asUser, userId, cardId, index);
+      await update(card, tapped.filter((i) => i !== index), "That didn't work. Try again in a minute.");
+    }
+  };
+}

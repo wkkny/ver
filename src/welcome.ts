@@ -3,7 +3,7 @@ import { REPLIES } from "./handler.ts";
 
 export const WELCOME = `Hi, I'm Ver. I help you stop putting things off, in English or Hinglish.
 
-Right now I can chat, break a task into small steps, and write drafts for you to copy. GitHub, email and reminders are coming soon.
+I can watch your GitHub PRs and issues, explain failed checks, break a task into small steps, and write drafts for you to copy. Say "connect GitHub" to start. Email and reminders are coming soon.
 
 So, what have you been avoiding?`;
 
