@@ -12,6 +12,12 @@ export type ChatStore = ReturnType<typeof createChatStore>;
 
 export function createChatStore(asUser: AsUser) {
   return {
+    /** Makes sure the user has a record, for someone who taps a button before writing anything. */
+    ensureUser: (userId: string) =>
+      asUser(userId, async (query) => {
+        await query("insert into users (id) values ($1) on conflict (id) do update set dm_failures = 0", [userId]);
+      }),
+
     /** Counts one request and returns recent messages, or undefined if today's limit is used up. */
     start: (userId: string, dailyLimit: number) =>
       asUser(userId, async (query): Promise<ChatMessage[] | undefined> => {

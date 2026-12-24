@@ -1,4 +1,4 @@
-import type { Button, Card, Tone } from "../cards.ts";
+import type { Button, Card, Menu, Tone } from "../cards.ts";
 import { escapeMarkdown as escape } from "../text.ts";
 import type { GitHubEvent, Item } from "./items.ts";
 
@@ -118,17 +118,28 @@ export function changeCard(item: Item, changes: Change[]): Card {
   if (changes.some((change) => change.failedChecks) && item.sha) {
     buttons.push({ label: "Explain", action: { type: "explain", repo: item.repo, number: item.number, sha: item.sha, checks: item.checks!.failed.slice(0, 5) } });
   }
-  if (item.open) buttons.push({ label: "Mute", action: { type: "mute", repo: item.repo, number: item.number } });
   return {
     ...(changes.length === 1
       ? { title: only!.title, lines: only!.detail ? [only!.detail] : [] }
       : { title: itemName(item), lines: changes.map(changeLine) }),
     url: item.url,
     footer: item.repo,
+    ...(item.open && { menus: [muteMenu(item.repo, item.number)] }),
     ...(tone && { tone }),
     buttons,
   };
 }
+
+const muteMenu = (repo: string, number: number): Menu => ({
+  placeholder: "Mute",
+  once: true,
+  options: [
+    { label: "This, for 1 hour", action: { type: "mute", repo, number, minutes: 60 } },
+    { label: "This, for 1 day", action: { type: "mute", repo, number, minutes: 1440 } },
+    { label: "This, for 1 week", action: { type: "mute", repo, number, minutes: 7 * 1440 } },
+    { label: "The whole repo, for 1 day", description: repo, action: { type: "mute", repo, number: 0, minutes: 1440 } },
+  ],
+});
 
 const changeLine = (change: Change) => (change.detail ? `${change.short}. ${change.detail}` : change.short);
 

@@ -1,28 +1,54 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, type Client } from "discord.js";
-import type { Card, SendCard, Tone } from "./cards.ts";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, MessageFlags, StringSelectMenuBuilder, type Client } from "discord.js";
+import { isUsed, optionIndex, type Card, type SendCard, type Tone } from "./cards.ts";
+import { DISCORD_LIMIT } from "./text.ts";
 
 const COLOURS: Record<Tone, number> = { good: 0x2da44e, bad: 0xd1242f, warning: 0xbf8700 };
 const DEFAULT_COLOUR = 0x5865f2;
+const BUTTON_STYLES = { normal: ButtonStyle.Secondary, main: ButtonStyle.Primary, good: ButtonStyle.Success, danger: ButtonStyle.Danger };
 
 const clip = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
 
-/** `used` holds the positions of buttons that can't be tapped any more. */
-export function renderCard(cardId: string, card: Card, used: number[] = [], result?: string) {
+/** `tapped` holds the controls that were used. They are turned off or, in a list, removed. */
+export function renderCard(cardId: string, card: Card, tapped: number[] = [], result?: string) {
+  const outcome = result ? [`**${result}**`] : [];
+  const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
+  const buttons = (card.buttons ?? []).slice(0, 5).map((button, i) =>
+    "url" in button
+      ? new ButtonBuilder().setLabel(clip(button.label, 80)).setStyle(ButtonStyle.Link).setURL(button.url)
+      : new ButtonBuilder().setLabel(clip(button.label, 80)).setStyle(BUTTON_STYLES[button.style ?? "normal"])
+        .setCustomId(`card:${cardId}:${i}`).setDisabled(isUsed(card, i, tapped)));
+  if (buttons.length) rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(buttons));
+  (card.menus ?? []).slice(0, 4).forEach((menu, at) => {
+    const options = menu.options.slice(0, 25).map((option, i) => ({ ...option, index: optionIndex(at, i) }));
+    const left = options.filter(({ index }) => !isUsed(card, index, tapped));
+    const chosen = options.filter(({ index }) => tapped.includes(index)).at(-1);
+    if (!left.length && !menu.once && !card.pickOne) return; // Nothing left in the list.
+    rows.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder().setCustomId(`menu:${cardId}:${at}`).setDisabled(!left.length)
+        .setPlaceholder(clip(!left.length && chosen ? chosen.label : menu.placeholder, 150))
+        .addOptions((left.length ? left : options).map(({ label, description, index }) => ({
+          label: clip(label, 100), value: String(index), ...(description && { description: clip(description, 100) }),
+        })))));
+  });
+  if (card.text !== undefined) {
+    const extra = outcome.length ? `\n\n${outcome[0]}` : "";
+    return { content: clip(card.text, DISCORD_LIMIT - extra.length) + extra, components: rows };
+  }
+
   const embed = new EmbedBuilder().setTitle(clip(card.title, 256)).setColor(card.tone ? COLOURS[card.tone] : DEFAULT_COLOUR);
-  const text = [...card.lines, ...(result ? [`**${result}**`] : [])].join("\n");
+  const text = [...card.lines, ...outcome].join("\n");
   if (text) embed.setDescription(clip(text, 4096));
   if (card.url) embed.setURL(card.url);
   if (card.footer) embed.setFooter({ text: clip(card.footer, 2048) });
-  const buttons = (card.buttons ?? []).map((button, i) =>
-    "url" in button
-      ? new ButtonBuilder().setLabel(clip(button.label, 80)).setStyle(ButtonStyle.Link).setURL(button.url)
-      : new ButtonBuilder().setLabel(clip(button.label, 80)).setStyle(ButtonStyle.Secondary).setCustomId(`card:${cardId}:${i}`).setDisabled(used.includes(i)));
-  return { embeds: [embed], components: buttons.length ? [new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)] : [] };
+  return { embeds: [embed], components: rows };
 }
 
-export function parseButtonId(customId: string) {
-  const match = /^card:(\d{1,18}):(\d)$/.exec(customId);
-  return match && { cardId: match[1]!, index: Number(match[2]) };
+/** Reads which button was tapped, or which option was picked. */
+export function parseControl(customId: string, values: string[] = []) {
+  const match = /^(card|menu):(\d{1,18}):(\d{1,2})$/.exec(customId);
+  if (!match) return undefined;
+  if (match[1] === "card") return { cardId: match[2]!, index: Number(match[3]) };
+  return /^\d{3}$/.test(values[0] ?? "") ? { cardId: match[2]!, index: Number(values[0]) } : undefined;
 }
 
 const CANNOT_DM = 50007;
@@ -30,7 +56,9 @@ const CANNOT_DM = 50007;
 export const createSendCard = (client: Client, logError: (what: string, error: unknown) => void): SendCard => async (userId, cardId, card) => {
   try {
     // Discord drops a second message with the same nonce, in case Ver stopped before noting that this one was sent.
-    await client.users.send(userId, { ...renderCard(cardId, card), nonce: `card-${cardId}`, enforceNonce: true });
+    await client.users.send(userId, {
+      ...renderCard(cardId, card), ...(card.text !== undefined && { flags: MessageFlags.SuppressEmbeds }), nonce: `card-${cardId}`, enforceNonce: true,
+    });
     return "sent";
   } catch (error) {
     if (!(error instanceof DiscordAPIError)) throw error;

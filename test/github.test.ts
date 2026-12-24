@@ -31,8 +31,11 @@ test("signing in stores only encrypted tokens and never gives the code to the mo
     poll: async () => answers[polls++]!,
   });
   await connections.disconnect(ALICE);
-  const result = await tools.run(ALICE, "connect_github", {});
-  assert.doesNotMatch(JSON.stringify(result), /ABCD/);
+  // Asking only offers a button, however often the model asks. The tap creates the code.
+  const results = [await tools.run(ALICE, "connect_github", {}), await tools.run(ALICE, "connect_github", {})];
+  assert.doesNotMatch(JSON.stringify(results), /ABCD/);
+  assert.equal(sent.length, 0);
+  await connections.begin(ALICE);
   await settled();
   assert.match(sent[0]!.card.lines[0]!, /ABCD-1234/);
   assert.match(sent[1]!.card.title, /Connected to GitHub as alice/);

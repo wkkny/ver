@@ -1,12 +1,12 @@
 import { Client, Events, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import { createAgent } from "./agent.ts";
-import { createButtonHandler } from "./buttons.ts";
+import { createButtonHandler, createStartHandler, type StartChoice } from "./buttons.ts";
 import { createOutbox, usersWithUnsentCards } from "./cards.ts";
 import { createChatStore, deleteOldData } from "./chat-store.ts";
 import { loadInvited, required } from "./config.ts";
 import { createVault } from "./crypto.ts";
 import { connect, createAsUser, migrate } from "./db.ts";
-import { createSendCard, parseButtonId, renderCard } from "./discord-cards.ts";
+import { createSendCard, parseControl, renderCard } from "./discord-cards.ts";
 import { createSignIn } from "./github/api.ts";
 import { createConnections } from "./github/connection.ts";
 import { createPoller } from "./github/poller.ts";
@@ -58,7 +58,8 @@ const reminders = createReminders(asUser);
 const tools = combineToolsets(github, createReminderTools(reminders, outbox));
 const poller = createPoller({ asUser, transaction: db.transaction, connections, outbox, exclusive, invited, logError });
 const tapButton = createButtonHandler({ asUser, invited, connections, github, reminders, store, chat, dailyLimit, exclusive, logError });
-const handle = createHandler({ invited, answer: createAgent({ chat, store, dailyLimit, tools, logError }), logError });
+const tapStart = createStartHandler({ invited, store, connections, exclusive });
+const handle = createHandler({ invited, answer: createAgent({ chat, store, dailyLimit, tools, logError }), postCard: outbox.post, logError });
 
 async function checkGitHub() {
   await poller.run();
@@ -100,6 +101,7 @@ client.on(Events.MessageCreate, (message) => {
     reply: async (text) => {
       if (channel.isSendable()) await channel.send({ content: text, flags: MessageFlags.SuppressEmbeds });
     },
+    react: async (emoji) => void (await message.react(emoji)),
     typing: () => {
       const show = () => void (channel.isSendable() && channel.sendTyping().catch(() => {}));
       show();
@@ -110,18 +112,21 @@ client.on(Events.MessageCreate, (message) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
-  if (!interaction.isButton()) return;
-  const button = parseButtonId(interaction.customId);
-  if (!button) return;
+  if (!interaction.isButton() && !interaction.isStringSelectMenu()) return;
+  const start = /^start:(connect|reminder)$/.exec(interaction.customId)?.[1] as StartChoice | undefined;
+  const control = parseControl(interaction.customId, interaction.isStringSelectMenu() ? interaction.values : []);
+  if (!start && !control) return;
+  const reply = async (text: string) => {
+    for (const part of splitMessage(toDiscordMarkdown(text))) await interaction.user.send({ content: part, flags: MessageFlags.SuppressEmbeds });
+  };
   try {
     await interaction.deferUpdate();
+    if (start) return await tapStart(interaction.user.id, start, reply);
     await tapButton({
       userId: interaction.user.id,
-      ...button,
-      update: async (card, used, result) => void (await interaction.editReply(renderCard(button.cardId, card, used, result))),
-      reply: async (text) => {
-        for (const part of splitMessage(toDiscordMarkdown(text))) await interaction.user.send({ content: part, flags: MessageFlags.SuppressEmbeds });
-      },
+      ...control!,
+      update: async (card, used, result) => void (await interaction.editReply(renderCard(control!.cardId, card, used, result))),
+      reply,
     });
   } catch (error) {
     logError("button", error);

@@ -1,3 +1,5 @@
+import type { Answer } from "./agent.ts";
+import type { Card } from "./cards.ts";
 import { createKeyedQueue } from "./queue.ts";
 import { splitMessage, toDiscordMarkdown } from "./text.ts";
 
@@ -10,13 +12,16 @@ export type Incoming = {
   hasAttachment: boolean;
   text: string;
   reply: (text: string) => Promise<void>;
+  react: (emoji: string) => Promise<void>;
   /** Shows "typing" until the returned function is called. */
   typing: () => () => void;
 };
 
 type Options = {
   invited: ReadonlySet<string>;
-  answer: (userId: string, text: string) => Promise<string>;
+  answer: (userId: string, text: string) => Promise<Answer>;
+  /** Sends a reply that has buttons or menus. */
+  postCard: (userId: string, card: Card) => Promise<void>;
   logError: (what: string, error: unknown) => void;
 };
 
@@ -27,7 +32,7 @@ export const REPLIES = {
   unavailable: "I can't think right now. Try again in a minute?",
 };
 
-export function createHandler({ invited, answer, logError }: Options) {
+export function createHandler({ invited, answer, postCard, logError }: Options) {
   const enqueue = createKeyedQueue();
   const turnedAway = new Set<string>();
   const seen = new Set<string>();
@@ -48,16 +53,22 @@ export function createHandler({ invited, answer, logError }: Options) {
       if (!message.text.trim()) return message.hasAttachment ? message.reply(REPLIES.attachment) : undefined;
 
       const stopTyping = message.typing();
-      let text: string;
+      let reply: Answer;
       try {
-        text = await answer(message.userId, message.text);
+        reply = await answer(message.userId, message.text);
       } catch (error) {
         logError("answer", error);
-        text = REPLIES.unavailable;
+        reply = REPLIES.unavailable;
       } finally {
         stopTyping();
       }
-      for (const part of splitMessage(toDiscordMarkdown(text))) await message.reply(part);
+      const { text, controls, reaction } = typeof reply === "string" ? { text: reply, controls: undefined, reaction: undefined } : reply;
+      // Not awaited: a slow or failed reaction must not hold up the reply.
+      if (reaction) message.react(reaction).catch((error) => logError("reaction", error));
+      const parts = text ? splitMessage(toDiscordMarkdown(text)) : [];
+      const last = controls && { title: "", lines: [], text: parts.pop() ?? "", ...controls };
+      for (const part of parts) await message.reply(part);
+      if (last) await postCard(message.userId, last);
     });
   };
 }

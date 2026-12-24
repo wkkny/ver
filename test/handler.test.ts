@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Answer } from "../src/agent.ts";
 import { createHandler, REPLIES, type Incoming } from "../src/handler.ts";
 
 const ALICE = "111111111111111111";
@@ -7,18 +8,20 @@ const BOB = "222222222222222222";
 const STRANGER = "333333333333333333";
 let nextId = 0;
 
-function setup(answer: (userId: string, text: string) => Promise<string> = async (_, text) => `re: ${text}`) {
+function setup(answer: (userId: string, text: string) => Promise<Answer> = async (_, text) => `re: ${text}`) {
   const sent: string[] = [];
   const asked: string[] = [];
   const handle = createHandler({
     invited: new Set([ALICE, BOB]),
     answer: (userId, text) => (asked.push(text), answer(userId, text)),
+    postCard: async (_, card) => void sent.push(`card: ${card.text}`),
     logError: () => {},
   });
   const send = (text: string, extra: Partial<Incoming> = {}) =>
     handle({
       id: String(nextId++), userId: ALICE, isBot: false, isDM: true, isVoice: false, hasAttachment: false, text,
       reply: async (reply) => void sent.push(reply),
+      react: async (emoji) => void sent.push(`react: ${emoji}`),
       typing: () => () => {},
       ...extra,
     });
@@ -81,4 +84,18 @@ test("says it can't use voice messages or attachments", async () => {
   await send("", { hasAttachment: true });
   assert.deepEqual(sent, [REPLIES.voice, REPLIES.attachment]);
   assert.deepEqual(asked, []);
+});
+
+test("a long reply with controls keeps them on its last message", async () => {
+  const { send, sent } = setup(async () => ({ text: `${"a".repeat(1500)}\n\n${"b".repeat(1500)}`, controls: { menus: [] } }));
+  await send("list");
+  assert.deepEqual(sent, ["a".repeat(1500), `card: ${"b".repeat(1500)}`]);
+});
+
+test("reacts to the message, and still replies when the reaction fails", async () => {
+  const { send, sent } = setup(async () => ({ text: "Nice!", reaction: "🎉" }));
+  await send("I shipped it");
+  assert.deepEqual(sent, ["react: 🎉", "Nice!"]);
+  await send("again", { react: async () => { throw new Error("blocked"); } });
+  assert.deepEqual(sent.slice(2), ["Nice!"]);
 });

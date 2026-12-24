@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createButtonHandler } from "../src/buttons.ts";
-import type { Card } from "../src/cards.ts";
+import { optionIndex, type Card } from "../src/cards.ts";
 import { createChatStore } from "../src/chat-store.ts";
 import { createReminders, usersWithDueReminders } from "../src/reminders/reminders.ts";
 import { createReminderTools } from "../src/reminders/tools.ts";
+import { ResultWithControls } from "../src/tools.ts";
 import { nextRepeat, parseIndiaTime } from "../src/time.ts";
 import { ALICE, BOB, setupGitHub } from "./support.ts";
 
@@ -24,7 +25,8 @@ async function setup() {
   const results: (string | undefined)[] = [];
   return {
     ...kit, results,
-    run: (name: string, args: Record<string, unknown> = {}, userId = ALICE): Promise<any> => tools.run(userId, name, args),
+    run: (name: string, args: Record<string, unknown> = {}, userId = ALICE): Promise<any> => tools.run(userId, name, args).then((result) => (result instanceof ResultWithControls ? result.result : result)),
+    runRaw: (name: string) => tools.run(ALICE, name, {}),
     /** Moves the clock and returns the cards that were sent. */
     async at(time: string) {
       now = india(time);
@@ -42,7 +44,11 @@ async function setup() {
         chat: async () => ({ text: "", toolCalls: [] }), logError: (_, error) => assert.fail(String(error)),
       });
       const before = results.length;
-      const index = entry.card.buttons!.findIndex((button) => button.label === label);
+      let index = entry.card.buttons?.findIndex((button) => button.label === label) ?? -1;
+      entry.card.menus?.forEach((menu, at) => {
+        const option = menu.options.findIndex((candidate) => candidate.label === label);
+        if (index < 0 && option >= 0) index = optionIndex(at, option);
+      });
       assert.ok(index >= 0, `no button ${label}`);
       await handler({ userId, cardId: entry.id, index, update: async (_, __, result) => void results.push(result), reply: async () => {} });
       return results.slice(before)[0];
@@ -51,6 +57,7 @@ async function setup() {
 }
 
 const labels = (card: Card) => card.buttons?.map((button) => button.label);
+const choices = (card: Card) => card.menus?.map((menu) => menu.options.map((option) => option.label));
 const bill = { text: "Pay the *bill*", at: "2026-12-26T09:00", kind: "task" };
 
 test("confirms a reminder with a suggestion, and a tap changes it", async () => {
@@ -61,7 +68,8 @@ test("confirms a reminder with a suggestion, and a tap changes it", async () => 
   const { card } = sent[0]!;
   assert.deepEqual(card.lines, ["**Pay the \\*bill\\***", "Sat, 26 Dec, 9:00 am",
     "If you don't tap Done, I'll remind you every hour, up to 3 more times. That's my suggestion."]);
-  assert.deepEqual(labels(card), ["Every 10 minutes", "Every day", "Just once"]);
+  assert.deepEqual(labels(card), ["Delete"]);
+  assert.deepEqual(choices(card), [["Every 10 minutes", "Every 30 minutes", "Every day", "Just once"]]);
   assert.equal(await tap("Every 10 minutes"), "I'll remind you every 10 minutes, up to 3 more times.");
   assert.equal(await tap("Just once"), undefined);
   assert.equal((await run("list_reminders")).reminders[0].follow_ups, "every 10 minutes, up to 3 more times");
@@ -70,7 +78,7 @@ test("confirms a reminder with a suggestion, and a tap changes it", async () => 
 test("follow-ups the user chose are used without offering others", async () => {
   const { run, sent } = await setup();
   await run("create_reminder", { ...bill, follow_up_minutes: 30, follow_up_times: 1 });
-  assert.equal(sent[0]!.card.buttons, undefined);
+  assert.equal(sent[0]!.card.menus, undefined);
   assert.match((await run("create_reminder", { ...bill, follow_up_minutes: 1 })).problem, /5 minutes to 7 days/);
 });
 
@@ -80,7 +88,8 @@ test("follows up until the limit, says so, and stays on the list", async () => {
   assert.deepEqual(await at("2026-12-26T08:59"), []);
   const [first] = await at("2026-12-26T09:00");
   assert.equal(first!.title, "⏰ Pay the \\*bill\\*");
-  assert.deepEqual(labels(first!), ["Done", "In 1 hour", "Tomorrow"]);
+  assert.deepEqual(labels(first!), ["Done", "In 1 hour"]);
+  assert.deepEqual(choices(first!), [["In 10 minutes", "In 3 hours", "Tomorrow", "In a week"]]);
   restart();
   assert.deepEqual(await at("2026-12-26T09:59"), []);
   const [second] = await at("2026-12-26T10:00");
@@ -113,6 +122,8 @@ test("snoozing starts the follow-ups again, and Tomorrow keeps the time of day",
   assert.deepEqual(await at("2026-12-26T10:59"), []);
   assert.equal((await at("2026-12-26T11:00"))[0]!.title, "⏰ Pay the \\*bill\\*");
   assert.equal(await tap("Tomorrow"), "I'll remind you Sun, 27 Dec, 9:00 am.");
+  await at("2026-12-27T09:00");
+  assert.equal(await tap("In a week"), "I'll remind you Sun, 3 Jan, 9:00 am.");
 });
 
 test("a repeating reminder starts fresh, and an old card can't finish the new one", async () => {
@@ -183,4 +194,20 @@ test("reminders wait while the user blocks DMs", async () => {
   assert.deepEqual(await at("2026-12-26T09:00"), []);
   await createChatStore(asUser).start(ALICE, 5);
   assert.equal((await at("2026-12-26T09:10")).length, 1);
+});
+
+test("the list has menus to finish or delete several, and leaves out repeats that aren't due", async () => {
+  const { run, runRaw, tap, outbox, sent } = await setup();
+  await run("create_reminder", { ...bill, text: "Bill" });
+  await run("create_reminder", { ...bill, text: "Call mom" });
+  await run("create_reminder", { ...bill, text: "Plan my day", repeat: "daily" });
+  const { controls } = (await runRaw("list_reminders")) as ResultWithControls;
+  assert.deepEqual(choices(controls as Card), [["Bill", "Call mom"], ["Bill", "Call mom", "Plan my day"]]);
+  await outbox.post(ALICE, { title: "", lines: [], text: "Your reminders", ...controls });
+  const entry = sent.at(-1)!;
+  assert.equal(await tap("Bill", entry), "Done! 🎉");
+  assert.equal(await tap("Bill", entry), undefined);
+  assert.equal(await tap("Call mom", entry), "Done! 🎉");
+  assert.equal(await tap("Plan my day", entry), "Reminder deleted.");
+  assert.deepEqual((await run("list_reminders")).reminders, []);
 });

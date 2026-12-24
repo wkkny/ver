@@ -1,10 +1,10 @@
-import { claimButton, releaseButton, type Card, type Outbox } from "./cards.ts";
+import { claimControl, releaseControl, type Card, type Outbox } from "./cards.ts";
 import type { ChatStore } from "./chat-store.ts";
 import type { AsUser } from "./db.ts";
 import type { Connections } from "./github/connection.ts";
 import { explainFailure, loadEvidence, NO_LOG } from "./github/explain.ts";
 import type { GitHubTools } from "./github/tools.ts";
-import { mute } from "./github/watches.ts";
+import { mute, stopWatches, unmute } from "./github/watches.ts";
 import type { KeyedQueue } from "./queue.ts";
 import { describeFollowUp, type Reminders } from "./reminders/reminders.ts";
 import type { Chat } from "./sarvam.ts";
@@ -14,7 +14,7 @@ export type Tap = {
   userId: string;
   cardId: string;
   index: number;
-  /** Redraws the card with used buttons turned off, and an optional line about the result. */
+  /** Redraws the card with used controls turned off, and an optional line about the result. */
   update: (card: Card, used: number[], result?: string) => Promise<void>;
   reply: (text: string) => Promise<void>;
 };
@@ -34,14 +34,13 @@ type Options = {
 
 const GONE = "This one is already finished, deleted or replaced by a newer reminder.";
 
-/** Handles a tapped button. The card is looked up as the user who tapped, so nobody can use another user's card. */
+/** Handles a tapped button or a picked menu option. The card is looked up as the user who tapped, so nobody can use another user's card. */
 export function createButtonHandler({ asUser, invited, connections, github, reminders, store, chat, dailyLimit, exclusive, logError }: Options) {
   return async ({ userId, cardId, index, update, reply }: Tap): Promise<void> => {
     if (!invited.has(userId)) return;
-    const claimed = await claimButton(asUser, userId, cardId, index);
+    const claimed = await claimControl(asUser, userId, cardId, index);
     if (!claimed) return;
-    const { action, card, tapped } = claimed;
-    const used = card.pickOne ? card.buttons!.map((_, i) => i) : tapped;
+    const { action, card, tapped: used } = claimed;
     try {
       switch (action.type) {
         case "connect":
@@ -51,10 +50,16 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
           await exclusive(userId, () => connections.disconnect(userId));
           return await update(card, used, "Disconnected. Your GitHub data is deleted from Ver.");
         case "mute": {
-          const until = new Date(Date.now() + 24 * 60 * 60 * 1000);
+          const until = new Date(Date.now() + (action.minutes ?? 1440) * 60_000);
           await mute(asUser, userId, action.repo, action.number, until);
-          return await update(card, used, `Muted until ${inIndia(until)}.`);
+          return await update(card, used, `${action.number ? "Muted" : `${action.repo} muted`} until ${inIndia(until)}.`);
         }
+        case "unmute":
+          await unmute(asUser, userId, action.repo, action.number || undefined);
+          return await update(card, used, "Unmuted. Anything held back arrives in a minute.");
+        case "stop_watch":
+          await stopWatches(asUser, userId, [action.id]);
+          return await update(card, used, "Stopped watching.");
         case "follow_up": {
           const changed = await reminders.change(userId, action.id, { followUp: action.followUp });
           return await update(card, used, changed ? `I'll remind you ${describeFollowUp(changed.followUp)}.` : GONE);
@@ -62,6 +67,10 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
         case "reminder_done": {
           const finished = await reminders.finish(userId, action.id, action.due);
           return await update(card, used, !finished ? GONE : finished.next ? `Done! Next: ${inIndia(finished.next)}.` : "Done! 🎉");
+        }
+        case "reminder_delete": {
+          const [removed] = await reminders.remove(userId, [action.id]);
+          return await update(card, used, removed ? "Reminder deleted." : GONE);
         }
         case "snooze": {
           const until = await reminders.snooze(userId, action.id, action.due, action.minutes);
@@ -86,8 +95,19 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
       }
     } catch (error) {
       logError("button", error);
-      await releaseButton(asUser, userId, cardId, index);
-      await update(card, tapped.filter((i) => i !== index), "That didn't work. Try again in a minute.");
+      await releaseControl(asUser, userId, cardId, index);
+      await update(card, used.filter((i) => i !== index), "That didn't work. Try again in a minute.");
     }
   };
 }
+
+export type StartChoice = "connect" | "reminder";
+
+/** Handles the buttons on the welcome message, which is sent before the user has any saved cards. */
+export const createStartHandler = ({ invited, store, connections, exclusive }: Pick<Options, "invited" | "store" | "connections" | "exclusive">) =>
+  async (userId: string, choice: StartChoice, reply: (text: string) => Promise<void>): Promise<void> => {
+    if (!invited.has(userId)) return;
+    await store.ensureUser(userId);
+    if (choice === "connect") await exclusive(userId, () => connections.begin(userId));
+    else await reply('What should I remind you about, and when? For example: "pay the electricity bill tomorrow at 9".');
+  };

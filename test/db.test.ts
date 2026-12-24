@@ -82,7 +82,7 @@ test("stops at the daily limit, for that user only, until the next day", async (
   const { calls, chat } = recorder();
   const answer = createAgent({ chat, store, dailyLimit: (id) => (id === ALICE ? 1 : 2) });
   await answer(ALICE, "one");
-  assert.match(await answer(ALICE, "two"), /all 1 of today's messages/);
+  assert.match(String(await answer(ALICE, "two")), /all 1 of today's messages/);
   assert.equal(await answer(BOB, "one"), "ok");
   assert.equal(calls.length, 2);
   await transaction((query) => query("update usage set day = day - 1"));
