@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAgent } from "../src/agent.ts";
-import { loadConfig } from "../src/config.ts";
+import { loadInvited, required } from "../src/config.ts";
 import { createSarvamChat, SarvamError, type ChatMessage } from "../src/sarvam.ts";
 import { splitMessage } from "../src/text.ts";
 
@@ -48,9 +48,9 @@ test("Sarvam errors never include the key or response text", async () => {
 });
 
 test("config needs every key and valid IDs", () => {
-  const env = { DISCORD_BOT_TOKEN: "t", SARVAM_API_KEY: "k", OWNER_DISCORD_ID: "111111111111111111" };
-  assert.deepEqual([...loadConfig({ ...env, INVITED_DISCORD_IDS: "222222222222222222, " }).invited],
+  const env = { OWNER_DISCORD_ID: "111111111111111111" };
+  assert.deepEqual([...loadInvited({ ...env, INVITED_DISCORD_IDS: "222222222222222222, " })],
     ["111111111111111111", "222222222222222222"]);
-  assert.throws(() => loadConfig({ ...env, SARVAM_API_KEY: "" }), /SARVAM_API_KEY/);
-  assert.throws(() => loadConfig({ ...env, OWNER_DISCORD_ID: "kenny" }), /user IDs/);
+  assert.throws(() => loadInvited({ OWNER_DISCORD_ID: "kenny" }), /user IDs/);
+  assert.throws(() => required({ SARVAM_API_KEY: " " }, "SARVAM_API_KEY"), /SARVAM_API_KEY/);
 });

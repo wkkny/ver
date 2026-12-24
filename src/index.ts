@@ -1,18 +1,16 @@
 import { Client, Events, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import { createAgent } from "./agent.ts";
-import { loadConfig } from "./config.ts";
+import { loadInvited, required } from "./config.ts";
 import { createHandler } from "./handler.ts";
 import { createSarvamChat } from "./sarvam.ts";
-
-const config = loadConfig(process.env);
 
 // Log only the kind of error. Messages can contain private text.
 const logError = (what: string, error: unknown) =>
   console.error(`[${what}]`, error instanceof Error ? `${error.constructor.name} ${"code" in error ? error.code : ""}` : "unknown");
 
 const handle = createHandler({
-  invited: config.invited,
-  answer: createAgent(createSarvamChat(config.sarvamKey)),
+  invited: loadInvited(process.env),
+  answer: createAgent(createSarvamChat(required(process.env, "SARVAM_API_KEY"))),
   logError,
 });
 
@@ -50,4 +48,4 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => void client.destroy().finally(() => process.exit(0)));
 }
 
-await client.login(config.discordToken);
+await client.login(required(process.env, "DISCORD_BOT_TOKEN"));
