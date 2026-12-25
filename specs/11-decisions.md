@@ -25,9 +25,13 @@ Some choices need a judgement, not a sentence. Sarvam Prism answers yes-or-no qu
 - If exactly one reminder is clearly finished and the message asks for nothing else, Ver finishes it at once, without asking Sarvam 105B.
 - Anything less clear, such as "done" when two reminders are waiting, goes to the agent as usual.
 
+## Checking what Ver says
+
+The model sometimes writes "your reminder is moved" without moving it, most often in languages other than English. When no tool ran, Prism reads the draft reply. If it says something was done or looked up, the model has to do it now, or write a reply that doesn't claim it.
+
 ## Rules
 
-- **P1.** When Prism fails or the answer is missing, the alert is sent at once, and the message goes to the agent. Nothing is lost.
+- **P1.** When Prism fails or the answer is missing, the alert is sent at once, and the message goes to the agent. A draft reply that can't be checked goes back to the model once. Nothing is lost.
 - **P2.** "Send me every GitHub update" turns summaries off, and "only interrupt me for important things" turns them on. They are on by default.
 - **P3.** A finished reminder can be undone with one tap. It then follows up again as before.
 - **P4.** An alert in a summary is never sent again on its own.
@@ -36,6 +40,7 @@ Some choices need a judgement, not a sentence. Sarvam Prism answers yes-or-no qu
 
 ## Done when
 
+- [ ] "Move my rent reminder to 2 January" in Tamil moves it, and only then says so.
 - [ ] A comment that asks the user something arrives within 2 minutes, in English and Hinglish.
 - [ ] "LGTM" and a merge arrive in one summary.
 - [ ] "ho gaya" after one reminder finishes it. After two, Ver asks which one.

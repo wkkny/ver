@@ -110,7 +110,7 @@ test("the history shows which tools ran, and a claim with no tool behind it is c
   ];
   const ran: string[] = [];
   const answer = createAgent({
-    store, dailyLimit: () => 5,
+    store, dailyLimit: () => 5, readClaim: async (reply) => reply === "Reminder set!",
     chat: async (messages) => (calls.push([...messages]), replies[calls.length - 1]!),
     tools: { definitions: [], describe: async () => "", run: async (_, name) => (ran.push(name), { created: true }) },
   });

@@ -1,5 +1,6 @@
 import { AttachmentBuilder, Client, Events, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import { createAgent } from "./agent.ts";
+import { createClaimReader } from "./claims.ts";
 import { createDecider } from "./decisions.ts";
 import { createDocumentReader, createExtractor } from "./documents.ts";
 import { createButtonHandler, createStartHandler, type StartChoice } from "./buttons.ts";
@@ -83,7 +84,7 @@ const handle = createHandler({
   invited, logError, postCard: outbox.post,
   listen: createListener({ transcribe: createTranscriber(sarvam), store, dailyLimit }),
   readFiles: createDocumentReader({ extract: createExtractor(sarvam), store, dailyLimit }),
-  answer: createAgent({ chat, store, dailyLimit, tools, languages, readReply: createReplyReader(decide, reminders), logError }),
+  answer: createAgent({ chat, store, dailyLimit, tools, languages, readReply: createReplyReader(decide, reminders), readClaim: createClaimReader(decide), logError }),
   async speak(userId, text, { spoken, readAloud }) {
     const { voiceReplies, language } = await settings.get(userId);
     return readAloud || voiceReplies === "always" || (spoken && voiceReplies === "when_spoken") ? speak(text, language ?? undefined) : undefined;
