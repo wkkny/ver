@@ -78,6 +78,8 @@ type Options = {
   clock?: () => Date;
 };
 
+const lastReply = (history: ChatMessage[]) => String(history.findLast(({ role, content }) => role === "assistant" && content)?.content ?? "");
+
 /** Keeps a separate conversation for each user. The model never sees or chooses a user ID. */
 export function createAgent({ chat, store, dailyLimit, tools, readReply, readClaim, languages, logError = () => {}, clock = () => new Date() }: Options) {
   return async (userId: string, words: string, { spoken = false, heard, document }: AskOptions = {}): Promise<Answer> => {
@@ -87,7 +89,7 @@ export function createAgent({ chat, store, dailyLimit, tools, readReply, readCla
     const chooseLanguage = async () => (await languages?.choose(userId, words, heard)) ?? ENGLISH;
     const text = document ? withDocument(words, document) : words;
     let [state, expected, language] = await Promise.all([tools?.describe(userId) ?? "", tools?.expect?.(userId) ?? "", chooseLanguage()]);
-    const quick = document ? undefined : await readReply?.(userId, text, language).catch((error) => void logError("decision", error));
+    const quick = document ? undefined : await readReply?.(userId, text, language, lastReply(history)).catch((error) => void logError("decision", error));
     if (quick) {
       await store.save(userId, text, quick.answer.text, quick.steps);
       return quick.answer;

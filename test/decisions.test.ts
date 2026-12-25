@@ -94,8 +94,9 @@ async function setupReplies(texts: string[], repeat: "none" | "daily" = "none") 
   const reminders = createReminders(kit.asUser, () => now);
   for (const text of texts) await reminders.create(ALICE, { text, at: now, repeat, followUp: { minutes: 60, times: 3 } });
   await reminders.sendDue(ALICE);
-  const answers = { finished: {} as Record<string, number>, more: 0 };
-  const decide: Decide = async ({ reminder }: any) => ({ finished: answers.finished[reminder] ?? 0, more: answers.more }) as any;
+  const answers = { finished: {} as Record<string, number>, more: 0, all: 0, named: 0 };
+  let verSaid: unknown;
+  const decide: Decide = async ({ reminder, ver_said }: any) => (ver_said && (verSaid = ver_said), { all: answers.all, named: answers.named, finished: answers.finished[reminder] ?? 0, more: answers.more }) as any;
   let modelCalls = 0;
   const answer = createAgent({
     store: createChatStore(kit.asUser), dailyLimit: () => 99, readReply: createReplyReader(decide, reminders, () => now),
@@ -106,7 +107,7 @@ async function setupReplies(texts: string[], repeat: "none" | "daily" = "none") 
     invited: new Set([ALICE]), dailyLimit: () => 9, chat: async () => assert.fail(), logError: (_, error) => assert.fail(String(error)),
   });
   return {
-    ...kit, reminders, answers, tap, modelCalls: () => modelCalls, later: (hours: number) => void (now = new Date(now.getTime() + hours * HOUR)),
+    ...kit, reminders, answers, tap, modelCalls: () => modelCalls, verSaid: () => verSaid, later: (hours: number) => void (now = new Date(now.getTime() + hours * HOUR)),
     say: async (text: string): Promise<any> => answer(ALICE, text),
   };
 }
@@ -197,4 +198,20 @@ test("a casual ho gaya is sure enough", async () => {
   answers.finished = { "Walk my dog": 0.74 };
   assert.match((await say("ho gaya")).text, /Done!/);
   assert.deepEqual(await reminders.list(ALICE), []);
+});
+
+test("both finishes both, after Ver asked which one, and each can be undone", async () => {
+  const { say, answers, reminders, outbox, sent, tap, verSaid } = await setupReplies(["Walk my dog", "Call mom"]);
+  answers.finished = { "Walk my dog": 0.95, "Call mom": 0.95 };
+  answers.all = 0.95;
+  assert.equal(await say("done"), "model"); // It doesn't say that it means all of them.
+  assert.equal((await reminders.list(ALICE)).length, 2);
+  answers.named = 0.95;
+  const reply = await say("both");
+  assert.equal(verSaid(), "model");
+  assert.equal(reply.text, "✅ Done!\n- **Walk my dog**\n- **Call mom**");
+  assert.deepEqual(await reminders.list(ALICE), []);
+  await outbox.post(ALICE, { title: "", lines: [], text: reply.text, ...reply.controls });
+  await tap({ userId: ALICE, cardId: sent.at(-1)!.id, index: 101, update: async () => {}, reply: async () => {} });
+  assert.deepEqual((await reminders.list(ALICE)).map(({ text }) => text), ["Call mom"]);
 });
