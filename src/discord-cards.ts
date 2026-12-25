@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, MessageFlags, StringSelectMenuBuilder, type Client } from "discord.js";
-import { isUsed, optionIndex, type Card, type SendCard, type Tone } from "./cards.ts";
+import { isUsed, optionIndex, type Card, type EditCard, type SendCard, type Tone } from "./cards.ts";
 import { localize, localizeCard } from "./phrases.ts";
 import { DISCORD_LIMIT } from "./text.ts";
 
@@ -9,26 +9,24 @@ const BUTTON_STYLES = { normal: ButtonStyle.Secondary, main: ButtonStyle.Primary
 
 const clip = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
 
-/** `tapped` holds the controls that were used. They are turned off or, in a list, removed. */
+/** `tapped` holds the controls that were used. They are removed. */
 export function renderCard(cardId: string, original: Card, tapped: number[] = [], result?: string, language?: string | null) {
   const card = localizeCard(original, language);
   const outcome = result ? [`**${localize(result, language)}**`] : [];
   const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
-  const buttons = (card.buttons ?? []).slice(0, 5).map((button, i) =>
+  const buttons = (card.buttons ?? []).slice(0, 5).flatMap((button, i) =>
+    "url" in button || !isUsed(card, i, tapped) ? [{ button, i }] : []).map(({ button, i }) =>
     "url" in button
       ? new ButtonBuilder().setLabel(clip(button.label, 80)).setStyle(ButtonStyle.Link).setURL(button.url)
       : new ButtonBuilder().setLabel(clip(button.label, 80)).setStyle(BUTTON_STYLES[button.style ?? "normal"])
-        .setCustomId(`card:${cardId}:${i}`).setDisabled(isUsed(card, i, tapped)));
+        .setCustomId(`card:${cardId}:${i}`));
   if (buttons.length) rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(buttons));
   (card.menus ?? []).slice(0, 4).forEach((menu, at) => {
-    const options = menu.options.slice(0, 25).map((option, i) => ({ ...option, index: optionIndex(at, i) }));
-    const left = options.filter(({ index }) => !isUsed(card, index, tapped));
-    const chosen = options.filter(({ index }) => tapped.includes(index)).at(-1);
-    if (!left.length && !menu.once && !card.pickOne) return; // Nothing left in the list.
+    const left = menu.options.slice(0, 25).map((option, i) => ({ ...option, index: optionIndex(at, i) })).filter(({ index }) => !isUsed(card, index, tapped));
+    if (!left.length) return;
     rows.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-      new StringSelectMenuBuilder().setCustomId(`menu:${cardId}:${at}`).setDisabled(!left.length)
-        .setPlaceholder(clip(!left.length && chosen ? chosen.label : menu.placeholder, 150))
-        .addOptions((left.length ? left : options).map(({ label, description, index }) => ({
+      new StringSelectMenuBuilder().setCustomId(`menu:${cardId}:${at}`).setPlaceholder(clip(menu.placeholder, 150))
+        .addOptions(left.map(({ label, description, index }) => ({
           label: clip(label, 100), value: String(index), ...(description && { description: clip(description, 100) }),
         })))));
   });
@@ -58,15 +56,26 @@ const CANNOT_DM = 50007;
 export const createSendCard = (client: Client, logError: (what: string, error: unknown) => void, languageOf: (userId: string) => Promise<string | null>): SendCard => async (userId, cardId, card) => {
   try {
     // Discord drops a second message with the same nonce, in case Ver stopped before noting that this one was sent.
-    await client.users.send(userId, {
+    const message = await client.users.send(userId, {
       ...renderCard(cardId, card, [], undefined, await languageOf(userId)), ...(card.text !== undefined && { flags: MessageFlags.SuppressEmbeds }), nonce: `card-${cardId}`, enforceNonce: true,
     });
-    return "sent";
+    return { messageId: message.id };
   } catch (error) {
     if (!(error instanceof DiscordAPIError)) throw error;
     if (error.code === CANNOT_DM) return "blocked";
     if (error.status !== 400) throw error;
     logError("card", error);
     return "rejected";
+  }
+};
+
+export const createEditCard = (client: Client, languageOf: (userId: string) => Promise<string | null>): EditCard => async (userId, messageId, cardId, card, result) => {
+  try {
+    const channel = await client.users.createDM(userId);
+    await channel.messages.edit(messageId, renderCard(cardId, card, [], result, await languageOf(userId)));
+  } catch (error) {
+    // The message was deleted, or Discord will never accept this edit. Trying again wouldn't help.
+    if (error instanceof DiscordAPIError && error.status >= 400 && error.status < 500 && error.status !== 429) return;
+    throw error;
   }
 };

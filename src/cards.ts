@@ -48,7 +48,9 @@ export type Card = Controls & {
 };
 
 /** "blocked" means the user doesn't accept DMs. "rejected" means Discord will never accept this card. */
-export type SendCard = (userId: string, cardId: string, card: Card) => Promise<"sent" | "blocked" | "rejected">;
+export type SendCard = (userId: string, cardId: string, card: Card) => Promise<{ messageId: string } | "blocked" | "rejected">;
+/** Redraws a card that was already sent, with an optional line about the result. */
+export type EditCard = (userId: string, messageId: string, cardId: string, card: Card, result?: string) => Promise<void>;
 
 export const MAX_DM_FAILURES = 3;
 
@@ -74,7 +76,8 @@ export function createOutbox(asUser: AsUser, send: SendCard) {
           await asUser(userId, (query) => query("update users set dm_failures = dm_failures + 1 where id = $1", [userId]));
           return;
         }
-        await asUser(userId, (query) => query("update cards set sent_at = now() where user_id = $1 and id = $2", [userId, id]));
+        await asUser(userId, (query) => query("update cards set sent_at = now(), message_id = $3 where user_id = $1 and id = $2",
+          [userId, id, result === "rejected" ? null : result.messageId]));
       }
     });
   return {
@@ -101,8 +104,19 @@ function findControl(card: Card, index: number): { action: Action; menu?: number
   return option && { action: option.action, menu };
 }
 
+/** True for a choice in a list of different things, where the others stay useful. */
+export const isListItem = (card: Card, index: number) => index >= MENU_STEP && !card.pickOne && !card.menus?.[Math.floor(index / MENU_STEP) - 1]?.once;
+
+/** The same reminder can be in a "done" and a "delete" list. */
+function listedReminder(card: Card, index: number): string | undefined {
+  const action = isListItem(card, index) ? findControl(card, index)?.action : undefined;
+  return action?.type === "reminder_done" || action?.type === "reminder_delete" ? action.id : undefined;
+}
+
 export function isUsed(card: Card, index: number, tapped: number[]): boolean {
   if (tapped.includes(index) || (card.pickOne && tapped.length > 0)) return true;
+  const reminder = listedReminder(card, index);
+  if (reminder && tapped.some((used) => listedReminder(card, used) === reminder)) return true;
   const menu = Math.floor(index / MENU_STEP) - 1;
   return Boolean(card.menus?.[menu]?.once) && tapped.some((used) => Math.floor(used / MENU_STEP) - 1 === menu);
 }
@@ -121,6 +135,12 @@ export const claimControl = (asUser: AsUser, userId: string, cardId: string, ind
 export const releaseControl = (asUser: AsUser, userId: string, cardId: string, index: number) =>
   asUser(userId, (query) =>
     query("update cards set tapped = array_remove(tapped, $3) where user_id = $1 and id = $2", [userId, cardId, index]));
+
+/** The card with nothing left to tap. Links stay, because they always work. */
+export const withoutControls = (card: Card): Card => ({ ...card, buttons: card.buttons?.filter((button) => "url" in button) ?? [], menus: [] });
+
+export const closeCard = (asUser: AsUser, userId: string, cardId: string) =>
+  asUser(userId, (query) => query("update cards set closed = true where user_id = $1 and id = $2", [userId, cardId]));
 
 export const usersWithUnsentCards = (transaction: Transaction): Promise<string[]> =>
   transaction(async (query) => (await query("select distinct user_id from cards where sent_at is null and not held")).map((row) => row.user_id));

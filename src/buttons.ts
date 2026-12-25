@@ -1,4 +1,4 @@
-import { claimControl, releaseControl, type Card, type Outbox } from "./cards.ts";
+import { claimControl, closeCard, isListItem, releaseControl, withoutControls, type Card, type Outbox } from "./cards.ts";
 import { limitReached, type ChatStore } from "./chat-store.ts";
 import type { AsUser } from "./db.ts";
 import type { Connections } from "./github/connection.ts";
@@ -16,7 +16,7 @@ export type Tap = {
   userId: string;
   cardId: string;
   index: number;
-  /** Redraws the card with used controls turned off, and an optional line about the result. */
+  /** Redraws the card without the used controls, and an optional line about the result. */
   update: (card: Card, used: number[], result?: string) => Promise<void>;
   reply: (text: string) => Promise<void>;
 };
@@ -44,6 +44,12 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
     const claimed = await claimControl(asUser, userId, cardId, index);
     if (!claimed) return;
     const { action, card, tapped: used } = claimed;
+    /** For a card that has done its job: nothing on it can be tapped any more. A list keeps its other items. */
+    const finish = async (result: string) => {
+      if (isListItem(card, index)) return update(card, used, result);
+      await closeCard(asUser, userId, cardId);
+      await update(withoutControls(card), used, result);
+    };
     try {
       switch (action.type) {
         case "connect":
@@ -51,7 +57,7 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
           return await update(card, used);
         case "disconnect":
           await exclusive(userId, () => connections.disconnect(userId));
-          return await update(card, used, "Disconnected. Your GitHub data is deleted from Ver.");
+          return await finish("Disconnected. Your GitHub data is deleted from Ver.");
         case "mute": {
           const until = new Date(Date.now() + (action.minutes ?? 1440) * 60_000);
           await mute(asUser, userId, action.repo, action.number, until);
@@ -65,23 +71,23 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
           return await update(card, used, "Stopped watching.");
         case "follow_up": {
           const changed = await reminders.change(userId, action.id, { followUp: action.followUp });
-          return await update(card, used, changed ? `I'll remind you ${describeFollowUp(changed.followUp)}.` : GONE);
+          return changed ? await update(card, used, `I'll remind you ${describeFollowUp(changed.followUp)}.`) : await finish(GONE);
         }
         case "reminder_done": {
           const finished = await reminders.finish(userId, action.id, action.due);
-          return await update(card, used, !finished ? GONE : finished.next ? `Done! Next: ${inIndia(finished.next)}.` : "Done! 🎉");
+          return await finish(!finished ? GONE : finished.next ? `Done! Next: ${inIndia(finished.next)}.` : "Done! 🎉");
         }
         case "reminder_reopen": {
           const next = await reminders.reopen(userId, action.id, action.due);
-          return await update(card, used, next ? `I'll remind you ${inIndia(next)}.` : GONE);
+          return await finish(next ? `I'll remind you ${inIndia(next)}.` : GONE);
         }
         case "reminder_delete": {
           const [removed] = await reminders.remove(userId, [action.id]);
-          return await update(card, used, removed ? "Reminder deleted." : GONE);
+          return await finish(removed ? "Reminder deleted." : GONE);
         }
         case "snooze": {
           const until = await reminders.snooze(userId, action.id, action.due, action.minutes);
-          return await update(card, used, until ? `I'll remind you ${inIndia(until)}.` : GONE);
+          return await finish(until ? `I'll remind you ${inIndia(until)}.` : GONE);
         }
         case "watch": {
           const result: any = await github.startPicked(userId, action.request);
