@@ -1,31 +1,10 @@
+import { ENGLISH, HINGLISH, isLatin, LANGUAGES, languageOfScript, toCode } from "./languages.ts";
 import { SarvamError, type SarvamRequest } from "./sarvam.ts";
 
 /** Audio in the form Discord needs for a voice message. */
 export type VoiceNote = { audio: Buffer; seconds: number; waveform: string };
-export type Speak = (text: string) => Promise<VoiceNote>;
-
-type Voice = { language: string; speaker: string };
-
-// One friendly voice for English, Hindi and the mix of both, and a similar one for every other language Bulbul speaks.
-const DEFAULT_VOICE: Voice = { language: "en-IN", speaker: "simran_enhi_companion" };
-const VOICES: Record<string, Voice> = {
-  Devanagari: { language: "hi-IN", speaker: "simran_enhi_companion" },
-  Bengali: { language: "bn-IN", speaker: "roopa_bn_conversational" },
-  Gujarati: { language: "gu-IN", speaker: "pooja_gu_conversational" },
-  Kannada: { language: "kn-IN", speaker: "chaitra_kn_conversation" },
-  Malayalam: { language: "ml-IN", speaker: "anagha_ml_companion" },
-  Oriya: { language: "od-IN", speaker: "rashmita_or_companion" },
-  Gurmukhi: { language: "pa-IN", speaker: "harpreet_pa_narration" },
-  Tamil: { language: "ta-IN", speaker: "nila_ta_customer" },
-  Telugu: { language: "te-IN", speaker: "sravani_te_companion" },
-};
-
-/** Picks the voice by the script of the text. English words are common in every language, so any other script wins. */
-function pickVoice(text: string): Voice {
-  const count = (script: string) => text.match(new RegExp(`\\p{Script=${script}}`, "gu"))?.length ?? 0;
-  const [script, letters] = Object.keys(VOICES).map((name) => [name, count(name)] as const).sort((a, b) => b[1] - a[1])[0]!;
-  return letters ? VOICES[script]! : DEFAULT_VOICE;
-}
+/** `language` is a tag from languages.ts. */
+export type Speak = (text: string, language?: string) => Promise<VoiceNote>;
 
 const MAX_CHARACTERS = 2_400; // Bulbul takes 2,500.
 
@@ -49,14 +28,18 @@ export function toSpokenText(text: string): string {
   return end > 0 ? start.slice(0, end + 1) : start;
 }
 
-/** Turns text into a voice message with Bulbul. */
-export function createSpeaker(request: SarvamRequest): Speak {
-  return async (text) => {
-    const spoken = toSpokenText(text);
+/** Turns text into a voice message with Bulbul. `toScript` rewrites Latin letters in a language's own script, which Bulbul reads better. */
+export function createSpeaker(request: SarvamRequest, toScript: (text: string, code: string) => Promise<string>): Speak {
+  return async (text, language = ENGLISH) => {
+    let spoken = toSpokenText(text);
     if (!/[\p{L}\p{N}]/u.test(spoken)) throw new SarvamError("Nothing to say");
-    const { language, speaker } = pickVoice(spoken);
+    // The script decides, in case the text is in another language than usual. Hindi and Marathi share one.
+    const byScript = languageOfScript(spoken);
+    const code = byScript && LANGUAGES[byScript]!.script !== LANGUAGES[toCode(language)]!.script ? byScript : toCode(language);
+    // Bulbul reads Hinglish well as it is.
+    if (!byScript && isLatin(language) && language !== ENGLISH && language !== HINGLISH) spoken = (await toScript(spoken, code)).slice(0, 2_500);
     const result = await request("/text-to-speech", {
-      model: "bulbul:v4-flash", text: spoken, language_code: language, speaker, enable_preprocessing: true,
+      model: "bulbul:v4-flash", text: spoken, language_code: code, speaker: LANGUAGES[code]!.voice, enable_preprocessing: true,
       output_audio_codec: "opus", speech_sample_rate: "48000", // The only format Discord plays as a voice message.
     }, { timeoutMs: 60_000 });
     if (!result?.audios?.[0]) throw new SarvamError("No audio");

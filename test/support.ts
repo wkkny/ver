@@ -8,6 +8,7 @@ import { createConnections } from "../src/github/connection.ts";
 import { createPoller } from "../src/github/poller.ts";
 import { createGitHubTools } from "../src/github/tools.ts";
 import { createKeyedQueue } from "../src/queue.ts";
+import { createSettings } from "../src/settings.ts";
 import { createReminders } from "../src/reminders/reminders.ts";
 
 export const ALICE = "111111111111111111";
@@ -154,7 +155,7 @@ export async function setupGitHub(signIn: Partial<SignIn> = {}) {
     });
   }
   return {
-    transaction, asUser, github, sent, connections, tools, vault, outbox, exclusive, errors, reminders: createReminders(asUser),
+    transaction, asUser, github, sent, connections, tools, vault, outbox, exclusive, errors, reminders: createReminders(asUser), settings: createSettings(asUser),
     /** Runs one check and returns the cards it sent. */
     async check() {
       sent.length = 0;

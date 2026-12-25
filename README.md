@@ -8,7 +8,7 @@ Built with [Sarvam](https://www.sarvam.ai) for the Sarvam hackathon, December 25
 
 ## Status
 
-Working today: chat with Ver by Discord DM, in English or Hinglish. Type, or send a voice message and hear the reply. Ask for a reminder, and Ver follows up until it's done. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you when something changes, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian languages. Type, or send a voice message and hear the reply. Ask for a reminder, and Ver follows up until it's done. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you when something changes, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
 
 ## Sarvam products Ver uses
 
@@ -17,6 +17,14 @@ Working today: chat with Ver by Discord DM, in English or Hinglish. Type, or sen
 | Sarvam 105B | Understands messages, calls Ver's tools, writes replies and explains failed checks | [`src/sarvam.ts`](src/sarvam.ts), [`src/agent.ts`](src/agent.ts) |
 | Saaras v4 (speech to text) | Understands voice messages and audio files, in any language it supports. Up to 30 seconds at once, longer ones as a batch job | [`src/speech-to-text.ts`](src/speech-to-text.ts) |
 | Bulbul v4 Flash (text to speech) | Replies with a voice message when you spoke, or say "read it to me", in 11 languages | [`src/text-to-speech.ts`](src/text-to-speech.ts) |
+| Language identification | Tells which language and script you write in, so Ver answers in the same one | [`src/translate.ts`](src/translate.ts) |
+| Mayura | Rewrites a reply that came out in the wrong language | [`src/translate.ts`](src/translate.ts) |
+| Sarvam Translate | Writes drafts in any of India's 22 scheduled languages, such as a message to your landlord | [`src/language-tools.ts`](src/language-tools.ts) |
+| Transliteration | Switches between a language's own script and Latin letters, for reading and for speech | [`src/translate.ts`](src/translate.ts) |
+
+### Languages
+
+Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu, plus English and Hinglish. All of them work in chat, voice messages, voice replies, cards and buttons. The translated phrases are in [`locales/`](locales).
 
 ## Run it
 

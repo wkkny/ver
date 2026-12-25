@@ -1,3 +1,4 @@
+import { describeLanguage, ENGLISH } from "../languages.ts";
 import type { Chat } from "../sarvam.ts";
 import { GitHubError, type GitHub } from "./api.ts";
 import type { FailedCheck } from "./items.ts";
@@ -49,15 +50,10 @@ Write exactly three bullets, each one short sentence, starting with these labels
 Put tests, files, commands and errors in \`backticks\`. Use at most 80 words, with no heading or introduction.
 If the log doesn't show the cause, say so. Don't guess.`;
 
-export async function explainFailure(chat: Chat, evidence: NonNullable<Awaited<ReturnType<typeof loadEvidence>>>, lastMessage?: string) {
+export async function explainFailure(chat: Chat, evidence: NonNullable<Awaited<ReturnType<typeof loadEvidence>>>, language = ENGLISH) {
   const { text } = await chat([
-    { role: "system", content: `${INSTRUCTIONS}\n${languageHint(lastMessage)}` },
+    { role: "system", content: `${INSTRUCTIONS}\nWrite in ${describeLanguage(language)}, but keep the three labels in English.` },
     { role: "user", content: JSON.stringify(evidence) },
   ]);
   return text;
 }
-
-const languageHint = (lastMessage?: string) =>
-  lastMessage
-    ? `Reply in the same language and script as this message from the user, in Hinglish with Latin letters if it is Hinglish: ${JSON.stringify(lastMessage.slice(0, 200))}`
-    : "Reply in English.";
