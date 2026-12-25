@@ -93,6 +93,26 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
           const result: any = await github.startPicked(userId, action.request);
           return await update(card, used, result.problem ?? `Watching ${result.started}. ${result.open_now} open now.`);
         }
+        case "post": {
+          const result = await github.post(userId, action);
+          const shown = result.url ? { ...card, buttons: [...(card.buttons ?? []), { label: "Open", url: result.url }] } : card;
+          if (!result.closed) {
+            await releaseControl(asUser, userId, cardId, index);
+            return await update(shown, used.filter((i) => i !== index), result.text);
+          }
+          // It is on GitHub now. An error while redrawing the card must not offer to post it again.
+          return await closeCard(asUser, userId, cardId).then(() => update(withoutControls(shown), used, result.text)).catch((error) => logError("button", error));
+        }
+        case "discard":
+          return await finish("Discarded. Nothing was posted.");
+        case "draft_review": {
+          await update(card, used);
+          const limit = dailyLimit(userId);
+          if (!(await store.start(userId, limit))) return await reply(limitReached(limit));
+          const result = await github.draftReview(userId, action.repo, action.number);
+          if (result.problem) await reply(result.problem);
+          return;
+        }
         case "explain": {
           await update(card, used);
           const limit = dailyLimit(userId);

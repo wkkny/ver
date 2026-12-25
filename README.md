@@ -8,13 +8,13 @@ Built with [Sarvam](https://www.sarvam.ai) for the Sarvam hackathon, December 25
 
 ## Status
 
-Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian languages. Type or send a voice message, and ask to hear any reply. Ask for a reminder, and Ver follows up until it's done, or until you say "ho gaya". Send a photo or PDF of a bill or notice, and Ver sets reminders from the dates in it. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you at once when something needs you, sums up the rest later, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian languages. Type or send a voice message, and ask to hear any reply. Ask for a reminder, and Ver follows up until it's done, or until you say "ho gaya". Send a photo or PDF of a bill or notice, and Ver sets reminders from the dates in it. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you at once when something needs you, sums up the rest later, and explains failed checks. It also drafts PR reviews, issues and comments, and posts them only when you tap. Features are described in [`specs/`](specs/00-overview.md) before we build them.
 
 ## Sarvam products Ver uses
 
 | Product | What it does in Ver | Code |
 |---|---|---|
-| Sarvam 105B | Understands messages, calls Ver's tools, writes replies and explains failed checks | [`src/sarvam.ts`](src/sarvam.ts), [`src/agent.ts`](src/agent.ts) |
+| Sarvam 105B | Understands messages, calls Ver's tools, writes replies, reviews PRs and explains failed checks | [`src/sarvam.ts`](src/sarvam.ts), [`src/agent.ts`](src/agent.ts), [`src/github/drafts.ts`](src/github/drafts.ts) |
 | Saaras v4 (speech to text) | Understands voice messages and audio files, in any language it supports. Up to 30 seconds at once, longer ones as a batch job | [`src/speech-to-text.ts`](src/speech-to-text.ts) |
 | Bulbul v4 Flash (text to speech) | Reads a reply aloud as a voice message when you say "read it to me", in 11 languages. It can also do that for every reply | [`src/text-to-speech.ts`](src/text-to-speech.ts) |
 | Language identification | Tells which language and script you write in, so Ver answers in the same one | [`src/translate.ts`](src/translate.ts) |
@@ -39,7 +39,7 @@ cp .env.example .env   # then fill it in
 pnpm start
 ```
 
-You also need a [GitHub App](https://github.com/settings/apps/new) with **Enable Device Flow** on, webhooks off, and read-only access to Actions, Checks, Commit statuses, Contents, Issues and Pull requests. Install it on the repos Ver may see.
+You also need a [GitHub App](https://github.com/settings/apps/new) with **Enable Device Flow** on, webhooks off, read-only access to Actions, Checks, Commit statuses and Contents, and **read and write** access to Issues and Pull requests. After changing permissions, accept them under [your installed apps](https://github.com/settings/installations). Install it on the repos Ver may see.
 
 Ver creates and updates its database tables when it starts. Run only one copy at a time, or people get double replies.
 

@@ -22,7 +22,7 @@ import { localize } from "./phrases.ts";
 import { createKeyedQueue } from "./queue.ts";
 import { createReminders, usersWithDueReminders } from "./reminders/reminders.ts";
 import { createReplyReader } from "./reminders/replies.ts";
-import { createTidy } from "./reminders/tidy.ts";
+import { createTidy } from "./tidy.ts";
 import { createReminderTools } from "./reminders/tools.ts";
 import { createChatWithBackup, createSarvam, createSarvamChat } from "./sarvam.ts";
 import { createSettings } from "./settings.ts";
@@ -76,7 +76,7 @@ const connections = createConnections({
   signIn: createSignIn(required(process.env, "GITHUB_APP_CLIENT_ID")),
   installUrl: `https://github.com/apps/${required(process.env, "GITHUB_APP_SLUG")}/installations/new`,
 });
-const github = createGitHubTools({ asUser, connections, outbox, exclusive });
+const github = createGitHubTools({ asUser, connections, outbox, exclusive, chat });
 const reminders = createReminders(asUser);
 const tools = combineToolsets(github, createReminderTools(reminders, outbox), createVoiceTools(settings), createLanguageTools(settings, translator), createAlertTools(settings));
 const poller = createPoller({ asUser, transaction: db.transaction, connections, outbox, exclusive, invited, logError, triage: createTriage(decide, settings, logError) });

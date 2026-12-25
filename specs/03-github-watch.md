@@ -67,8 +67,8 @@ Status: draft for review. Depends on [01](01-foundation.md) and [02](02-discord.
 
 - A GitHub App. The user chooses which repos it can see, then signs in, so access never exceeds their own.
 - Asking for something from GitHub before connecting gets a **[Connect GitHub]** button. The sign-in code is created only when it's tapped, because a new code cancels the last one.
-- Read-only permissions: pull requests, issues, checks, commit statuses, actions, contents, metadata.
-- Write access is added with spec 06, and only for what that spec needs.
+- Read-only permissions: checks, commit statuses, actions, contents, metadata.
+- Write access to issues and pull requests, only for drafts the user approves ([06](06-approvals.md)).
 
 ## Checking for changes
 
