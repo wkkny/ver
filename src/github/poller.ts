@@ -6,6 +6,7 @@ import { GitHubError } from "./api.ts";
 import { changeCard, changeKeys, findChanges, firstSeen, itemName, mutedSummaryCard, settle, type Change, type ItemState } from "./changes.ts";
 import type { Connections } from "./connection.ts";
 import { listRepos, loadItems, refKey, type Item, type Ref } from "./items.ts";
+import type { Triage } from "./triage.ts";
 import { describeWatch, findItems, loadMutes, loadWatches, sameRepo, saveState, type Watch } from "./watches.ts";
 
 const MINUTE = 60_000;
@@ -19,11 +20,13 @@ type Options = {
   /** Shared with everything else that uses a user's GitHub access. */
   exclusive: KeyedQueue;
   invited: ReadonlySet<string>;
+  /** Without it, every alert is sent at once. */
+  triage?: Triage;
   logError: (what: string, error: unknown) => void;
   now?: () => number;
 };
 
-export function createPoller({ asUser, transaction, connections, outbox, exclusive, invited, logError, now = Date.now }: Options) {
+export function createPoller({ asUser, transaction, connections, outbox, exclusive, invited, triage, logError, now = Date.now }: Options) {
   const trouble = new Map<string, { failures: number; since: number; retryAt: number; told: boolean }>();
 
   async function check(userId: string) {
@@ -71,7 +74,7 @@ export function createPoller({ asUser, transaction, connections, outbox, exclusi
     const save: { ref: Ref; state: ItemState }[] = [];
     const forget: Ref[] = [];
     const ended: { watch: Watch; item: Item | undefined }[] = [];
-    const found: { item: Item; changes: Change[] }[] = [];
+    const found: { item: Item; changes: Change[]; urgent: boolean }[] = [];
 
     for (const { ref, by, review } of [...covered.values(), ...leaving.map((ref) => ({ ref, by: [] as Watch[], review: false }))]) {
       const item = items.get(refKey(ref));
@@ -98,7 +101,7 @@ export function createPoller({ asUser, transaction, connections, outbox, exclusi
       }
       if (item.type === "pr" || state.updatedAt !== item.updatedAt) {
         const changes = findChanges(state, item, login, review);
-        if (changes.length) found.push({ item, changes });
+        if (changes.length) found.push({ item, changes, urgent: true });
       }
       if (item.open) save.push({ ref, state: settle(item, state) });
       else {
@@ -107,18 +110,21 @@ export function createPoller({ asUser, transaction, connections, outbox, exclusi
       }
     }
 
+    // Decided before the transaction, because it needs a request.
+    if (triage) await Promise.all(found.map(async (entry) => { entry.urgent = await triage(userId, entry.item, entry.changes, login); }));
+
     await asUser(userId, async (query) => {
       const reported = new Set((await query(
         "select distinct unnest(keys) as key from cards where user_id = $1 and keys && $2",
         [userId, found.flatMap(({ changes }) => changeKeys(changes))],
       )).map((row) => row.key));
       const news = found
-        .map(({ item, changes }) => ({ item, changes: changes.filter((change) => !changeKeys([change]).every((key) => reported.has(key))) }))
+        .map(({ item, changes, urgent }) => ({ item, urgent, changes: changes.filter((change) => !changeKeys([change]).every((key) => reported.has(key))) }))
         .filter(({ changes }) => changes.length);
       const held = news.filter(({ item }) => justUnmuted(item));
       if (held.length) await addCard(query, userId, mutedSummaryCard(held), held.flatMap(({ changes }) => changeKeys(changes)));
-      for (const { item, changes } of news.filter((entry) => !held.includes(entry))) {
-        await addCard(query, userId, changeCard(item, changes), changeKeys(changes));
+      for (const { item, changes, urgent } of news.filter((entry) => !held.includes(entry))) {
+        await addCard(query, userId, changeCard(item, changes), changeKeys(changes), !urgent);
       }
       for (const { watch, item } of ended) {
         await query("delete from watches where user_id = $1 and id = $2", [userId, watch.id]);

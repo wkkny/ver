@@ -8,7 +8,7 @@ Built with [Sarvam](https://www.sarvam.ai) for the Sarvam hackathon, December 25
 
 ## Status
 
-Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian languages. Type, or send a voice message and hear the reply. Ask for a reminder, and Ver follows up until it's done. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you when something changes, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian languages. Type, or send a voice message and hear the reply. Ask for a reminder, and Ver follows up until it's done, or until you say "ho gaya". Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you at once when something needs you, sums up the rest later, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
 
 ## Sarvam products Ver uses
 
@@ -20,6 +20,7 @@ Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian la
 | Language identification | Tells which language and script you write in, so Ver answers in the same one | [`src/translate.ts`](src/translate.ts) |
 | Mayura | Rewrites a reply that came out in the wrong language | [`src/translate.ts`](src/translate.ts) |
 | Sarvam Translate | Writes drafts in any of India's 22 scheduled languages, such as a message to your landlord | [`src/language-tools.ts`](src/language-tools.ts) |
+| Sarvam Prism (Decisions API) | Decides which GitHub alerts are worth interrupting you for, and whether "ho gaya" means a reminder is done | [`src/github/triage.ts`](src/github/triage.ts), [`src/reminders/replies.ts`](src/reminders/replies.ts) |
 | Transliteration | Switches between a language's own script and Latin letters, for reading and for speech | [`src/translate.ts`](src/translate.ts) |
 
 ### Languages

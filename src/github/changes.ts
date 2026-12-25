@@ -16,8 +16,8 @@ export type ItemState = {
   newOnly: boolean;
 };
 
-/** `short` is used when several changes share one message. */
-export type Change = { key: string; title: string; short: string; detail?: string; tone?: Tone; failedChecks?: true };
+/** `short` is used when several changes share one message. `said` holds the comments, for deciding how urgent it is. */
+export type Change = { key: string; title: string; short: string; detail?: string; tone?: Tone; failedChecks?: true; said?: string[] };
 
 const TONES: Record<string, Tone> = { "❌": "bad", "⚠️": "warning", "✋": "warning", "👀": "warning", "✅": "good", "🎉": "good" };
 
@@ -79,6 +79,7 @@ export function findChanges(previous: ItemState, item: Item, me: string, teamReq
     const [icon, what] = event.verdict === "approved" ? ["✅", "approved"]
       : event.verdict === "changes_requested" ? ["✋", "asked for changes on"] : ["💬", "reviewed"];
     add(event.id, icon, `${who(event.actor)} ${what}`);
+    if (event.text) changes.at(-1)!.said = [event.text];
   }
   const comments = people("comment");
   if (comments.length) {
@@ -86,6 +87,7 @@ export function findChanges(previous: ItemState, item: Item, me: string, teamReq
     add(comments[0]!.id, "💬", comments.length === 1 ? `${names} commented on` : `${comments.length} new comments on`,
       comments.length === 1 ? undefined : `From ${names}`);
     for (const event of comments.slice(1)) changes.at(-1)!.key += ` ${event.id}`;
+    changes.at(-1)!.said = comments.flatMap((event) => event.text ?? []);
   }
   for (const event of fresh) {
     if (event.kind === "review_requested" && (isMe(event.target) || (!event.target && teamRequest)) && item.open) {

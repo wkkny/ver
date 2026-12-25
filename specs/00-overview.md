@@ -57,6 +57,7 @@ Both use the same agent and data.
 | [08](08-voice-messages.md) | Understanding voice messages | Built |
 | [09](09-voice-replies.md) | Voice replies | Built |
 | [10](10-languages.md) | Languages | Built |
+| [11](11-decisions.md) | Urgent alerts and finished reminders | Built |
 
 ## Decisions
 

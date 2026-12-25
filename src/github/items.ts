@@ -12,6 +12,8 @@ export type GitHubEvent = {
   verdict?: string;
   /** For a request or assignment: the user's login, or undefined for a team. */
   target?: string;
+  /** What a comment or review says. */
+  text?: string;
 };
 
 export type Item = {
@@ -120,8 +122,8 @@ fragment Details on IssueOrPullRequest {
 }
 fragment Event on Node {
   __typename id
-  ... on IssueComment { createdAt author ${WHO} }
-  ... on PullRequestReview { createdAt submittedAt verdict: state author ${WHO} }
+  ... on IssueComment { createdAt bodyText author ${WHO} }
+  ... on PullRequestReview { createdAt bodyText submittedAt verdict: state author ${WHO} }
   ... on ReviewRequestedEvent { createdAt actor ${WHO} requestedReviewer { __typename ... on User { login } } }
   ... on AssignedEvent { createdAt actor ${WHO} assignee { __typename ... on User { login } } }
   ... on MergedEvent { createdAt actor ${WHO} }
@@ -171,6 +173,7 @@ function toItem(repo: string, node: any): Item {
       actor: toActor(event.author ?? event.actor),
       verdict: event.verdict?.toLowerCase(),
       target: (event.requestedReviewer ?? event.assignee)?.login,
+      ...(event.bodyText && { text: event.bodyText.slice(0, 1_000) }),
     }));
   const item: Item = {
     type: node.__typename === "PullRequest" ? "pr" : "issue",

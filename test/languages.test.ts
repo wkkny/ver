@@ -56,7 +56,7 @@ test("translations use their own script, and the hint names the button as it is 
 
 test("a reminder card is translated, except for the user's own words", () => {
   const at = new Date("2026-12-26T03:30:00Z");
-  const card = createdCard({ id: "1", text: "Pay the bill. Done", firstAt: at, dueAt: at, nextAt: at, repeat: "daily", followUp: { minutes: 60, times: 3 }, sent: 0 }, true);
+  const card = createdCard({ id: "1", text: "Pay the bill. Done", firstAt: at, dueAt: at, nextAt: at, repeat: "daily", followUp: { minutes: 60, times: 3 }, sent: 0, sentAt: null }, true);
   for (const tag of TRANSLATED.filter((tag) => tag !== HINGLISH)) {
     const { title, lines, buttons, menus } = localizeCard(card, tag);
     assert.equal(lines[0], "**Pay the bill. Done**");
