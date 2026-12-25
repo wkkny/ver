@@ -12,10 +12,12 @@ import { createConnections } from "./github/connection.ts";
 import { createPoller } from "./github/poller.ts";
 import { createGitHubTools } from "./github/tools.ts";
 import { createHandler } from "./handler.ts";
+import { createListener } from "./listen.ts";
 import { createKeyedQueue } from "./queue.ts";
 import { createReminders, usersWithDueReminders } from "./reminders/reminders.ts";
 import { createReminderTools } from "./reminders/tools.ts";
-import { createSarvamChat } from "./sarvam.ts";
+import { createSarvam, createSarvamChat } from "./sarvam.ts";
+import { createTranscriber } from "./speech-to-text.ts";
 import { combineToolsets } from "./tools.ts";
 import { splitMessage, toDiscordMarkdown } from "./text.ts";
 
@@ -42,7 +44,8 @@ const client = new Client({
 const ownerId = required(process.env, "OWNER_DISCORD_ID");
 const invited = loadInvited(process.env);
 const dailyLimit = (userId: string) => (userId === ownerId ? 300 : 50);
-const chat = createSarvamChat(required(process.env, "SARVAM_API_KEY"));
+const sarvam = createSarvam(required(process.env, "SARVAM_API_KEY"));
+const chat = createSarvamChat(sarvam);
 const asUser = createAsUser(db.transaction);
 const store = createChatStore(asUser);
 const outbox = createOutbox(asUser, createSendCard(client, logError));
@@ -59,7 +62,11 @@ const tools = combineToolsets(github, createReminderTools(reminders, outbox));
 const poller = createPoller({ asUser, transaction: db.transaction, connections, outbox, exclusive, invited, logError });
 const tapButton = createButtonHandler({ asUser, invited, connections, github, reminders, store, chat, dailyLimit, exclusive, logError });
 const tapStart = createStartHandler({ invited, store, connections, exclusive });
-const handle = createHandler({ invited, answer: createAgent({ chat, store, dailyLimit, tools, logError }), postCard: outbox.post, logError });
+const handle = createHandler({
+  invited, logError, postCard: outbox.post,
+  listen: createListener({ transcribe: createTranscriber(sarvam), store, dailyLimit }),
+  answer: createAgent({ chat, store, dailyLimit, tools, logError }),
+});
 
 async function checkGitHub() {
   await poller.run();
@@ -90,12 +97,13 @@ client.once(Events.ClientReady, () => {
 client.on(Events.Error, (error) => logError("discord", error));
 client.on(Events.MessageCreate, (message) => {
   const channel = message.channel;
+  const audio = message.attachments.find((file) => message.flags.has(MessageFlags.IsVoiceMessage) || file.contentType?.startsWith("audio/"));
   handle({
     id: message.id,
     userId: message.author.id,
     isBot: message.author.bot,
     isDM: channel.isDMBased(),
-    isVoice: message.flags.has(MessageFlags.IsVoiceMessage),
+    audio: audio && { url: audio.url, type: audio.contentType ?? "audio/ogg", bytes: audio.size, seconds: audio.duration ?? undefined },
     hasAttachment: message.attachments.size > 0,
     text: message.content,
     reply: async (text) => {

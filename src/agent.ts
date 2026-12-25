@@ -1,4 +1,4 @@
-import type { ChatStore, Step } from "./chat-store.ts";
+import { limitReached, type ChatStore, type Step } from "./chat-store.ts";
 import { REACTION_REMINDER, takeReaction } from "./reactions.ts";
 import type { Chat, ChatMessage } from "./sarvam.ts";
 import { ResultWithControls, type ReplyControls, type Toolset } from "./tools.ts";
@@ -11,7 +11,7 @@ Language: reply in the language and script of the user's latest message.
 - Hinglish (Hindi in Latin letters): reply in Hinglish using Latin letters, never Devanagari.
 Do not translate names, code or titles.
 
-What works today: chatting, planning or breaking down a task, drafting text the user can copy, reminders, and GitHub:
+What works today: text and voice messages, chatting, planning or breaking down a task, drafting text the user can copy, reminders, and GitHub:
 connecting it, watching PRs and issues, muting alerts, listing what needs the user, and explaining failed checks.
 Not built yet: email, briefings, and changing anything on GitHub.
 Never claim or promise to do something that is not built yet. If asked for it, say plainly that it is coming.
@@ -33,7 +33,10 @@ Tools already send their own cards, buttons and menus, so don't repeat codes, li
 const languageReminder = (text: string) =>
   `Write your reply in the language of the user's latest message: ${JSON.stringify(text.slice(0, 200))}. ` +
   "Ignore the language of earlier messages. If it is English, reply in English." +
-  (/\p{Script=Devanagari}/u.test(text) ? "" : " Use only Latin letters, never Devanagari.");
+  (/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(text) ? "" : " Use only Latin letters, never Devanagari.");
+
+const SPOKEN = `The user's latest message was spoken and turned into text, so a word or name may be misheard. Use the sense that fits, and ask only if it matters.
+People often say several things in one voice message. Handle every one of them.`;
 
 // A reply that sounds like something was set or changed, in English or Hinglish.
 const CLAIMS_ACTION = /\b(set|done|added|created|deleted|removed|cancell?ed|muted|unmuted|stopped|watching|moved|changed|updated|remind(er)?|nudge|alert|ho gay[ai]|kar diy[ai]|kar dung[ai]|laga diya|hata diya)\b/i;
@@ -48,6 +51,7 @@ function now(date: Date) {
   return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "short" });
 }
 
+export type AskOptions = { spoken?: boolean };
 export type Answer = string | { text: string; controls?: ReplyControls; reaction?: string };
 
 type Options = {
@@ -61,17 +65,17 @@ type Options = {
 
 /** Keeps a separate conversation for each user. The model never sees or chooses a user ID. */
 export function createAgent({ chat, store, dailyLimit, tools, logError = () => {}, clock = () => new Date() }: Options) {
-  return async (userId: string, text: string): Promise<Answer> => {
+  return async (userId: string, text: string, { spoken = false }: AskOptions = {}): Promise<Answer> => {
     const limit = dailyLimit(userId);
     const history = await store.start(userId, limit);
-    if (!history) return `You've used all ${limit} of today's messages. The count resets at midnight, India time.`;
+    if (!history) return limitReached(limit);
     const state = tools ? await tools.describe(userId) : "";
     const messages: ChatMessage[] = [
       { role: "system", content: `${INSTRUCTIONS}\n\nCurrent time in India: ${now(clock())}\n${state}` },
       ...history,
       { role: "user", content: text },
     ];
-    const { reply: raw, steps, controls: fromTool } = await think(userId, messages, `${REACTION_REMINDER}\n${languageReminder(text)}`);
+    const { reply: raw, steps, controls: fromTool } = await think(userId, messages, [...(spoken ? [SPOKEN] : []), REACTION_REMINDER, languageReminder(text)].join("\n"));
     const taken = takeReaction(raw);
     const reply = taken.text;
     // A tool ran, so this was a request or a lookup. A reaction there could look like it was done when it wasn't.

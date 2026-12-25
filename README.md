@@ -8,7 +8,14 @@ Built with [Sarvam](https://www.sarvam.ai) for the Sarvam hackathon, December 25
 
 ## Status
 
-Working today: chat with Ver by Discord DM, in English or Hinglish. Ask for a reminder, and Ver follows up until it's done. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you when something changes, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+Working today: chat with Ver by Discord DM, in English or Hinglish. Type, or send a voice message. Ask for a reminder, and Ver follows up until it's done. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you when something changes, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+
+## Sarvam products Ver uses
+
+| Product | What it does in Ver | Code |
+|---|---|---|
+| Sarvam 105B | Understands messages, calls Ver's tools, writes replies and explains failed checks | [`src/sarvam.ts`](src/sarvam.ts), [`src/agent.ts`](src/agent.ts) |
+| Saaras v4 (speech to text) | Understands voice messages and audio files, in any language it supports. Up to 30 seconds at once, longer ones as a batch job | [`src/speech-to-text.ts`](src/speech-to-text.ts) |
 
 ## Run it
 

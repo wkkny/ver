@@ -29,7 +29,7 @@ The time is saved now. The briefing itself arrives with spec 04.
 ## Rules
 
 - **D1.** Ver responds only in DMs. Messages in servers are ignored.
-- **D2.** Text only. For a voice message, Ver says that voice is for the Mac app. For other attachments, it says it can only read text.
+- **D2.** Text and audio. Voice messages and audio files are covered in [08](08-voice-messages.md). For other attachments, Ver says what it can use.
 - **D3.** Ver shows "typing" while it works.
 - **D4.** One user's messages are handled in order. Different users don't wait for each other.
 - **D5.** Replies are short. Anything over Discord's message limit is split at a paragraph, never mid-word.

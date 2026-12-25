@@ -5,6 +5,8 @@ const HISTORY_LIMIT = 20;
 const STEP_RESULT_LIMIT = 400;
 const TODAY = "(now() at time zone 'Asia/Kolkata')::date";
 
+export const limitReached = (limit: number) => `You've used all ${limit} of today's messages. The count resets at midnight, India time.`;
+
 /** A tool the model used, with the start of its result. */
 export type Step = { name: string; args: string; result: string };
 
@@ -36,6 +38,10 @@ export function createChatStore(asUser: AsUser) {
         );
         return rows.reverse().flatMap(toMessages);
       }),
+
+    hasRequestsLeft: (userId: string, dailyLimit: number) =>
+      asUser(userId, async (query): Promise<boolean> =>
+        !(await query(`select 1 from usage where user_id = $1 and day = ${TODAY} and requests >= $2`, [userId, dailyLimit])).length),
 
     save: (userId: string, text: string, reply: string, steps: Step[] = []) =>
       asUser(userId, async (query) => {
