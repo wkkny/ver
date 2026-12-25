@@ -8,6 +8,8 @@ import { mute, stopWatches, unmute } from "./github/watches.ts";
 import type { KeyedQueue } from "./queue.ts";
 import { describeFollowUp, type Reminders } from "./reminders/reminders.ts";
 import type { Chat } from "./sarvam.ts";
+import { localize } from "./phrases.ts";
+import type { SettingsStore } from "./settings.ts";
 import { inIndia } from "./time.ts";
 
 export type Tap = {
@@ -26,6 +28,7 @@ type Options = {
   github: GitHubTools;
   reminders: Reminders;
   store: ChatStore;
+  settings: SettingsStore;
   chat: Chat;
   dailyLimit: (userId: string) => number;
   exclusive: KeyedQueue;
@@ -35,7 +38,7 @@ type Options = {
 const GONE = "This one is already finished, deleted or replaced by a newer reminder.";
 
 /** Handles a tapped button or a picked menu option. The card is looked up as the user who tapped, so nobody can use another user's card. */
-export function createButtonHandler({ asUser, invited, connections, github, reminders, store, chat, dailyLimit, exclusive, logError }: Options) {
+export function createButtonHandler({ asUser, invited, connections, github, reminders, store, settings, chat, dailyLimit, exclusive, logError }: Options) {
   return async ({ userId, cardId, index, update, reply }: Tap): Promise<void> => {
     if (!invited.has(userId)) return;
     const claimed = await claimControl(asUser, userId, cardId, index);
@@ -89,8 +92,8 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
             const connection = await connections.get(userId);
             return connection && loadEvidence(connection.github, action.repo, action.number, action.checks);
           });
-          const lastMessage = history.findLast((message) => message.role === "user")?.content;
-          return await reply(`**Why checks failed on #${action.number}**\n${evidence ? await explainFailure(chat, evidence, lastMessage) : NO_LOG}`);
+          const { language } = await settings.get(userId);
+          return await reply(`**${localize(`Why checks failed on #${action.number}`, language)}**\n${evidence ? await explainFailure(chat, evidence, language ?? undefined) : localize(NO_LOG, language)}`);
         }
       }
     } catch (error) {

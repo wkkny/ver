@@ -1,5 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, MessageFlags, StringSelectMenuBuilder, type Client } from "discord.js";
 import { isUsed, optionIndex, type Card, type SendCard, type Tone } from "./cards.ts";
+import { localize, localizeCard } from "./phrases.ts";
 import { DISCORD_LIMIT } from "./text.ts";
 
 const COLOURS: Record<Tone, number> = { good: 0x2da44e, bad: 0xd1242f, warning: 0xbf8700 };
@@ -9,8 +10,9 @@ const BUTTON_STYLES = { normal: ButtonStyle.Secondary, main: ButtonStyle.Primary
 const clip = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
 
 /** `tapped` holds the controls that were used. They are turned off or, in a list, removed. */
-export function renderCard(cardId: string, card: Card, tapped: number[] = [], result?: string) {
-  const outcome = result ? [`**${result}**`] : [];
+export function renderCard(cardId: string, original: Card, tapped: number[] = [], result?: string, language?: string | null) {
+  const card = localizeCard(original, language);
+  const outcome = result ? [`**${localize(result, language)}**`] : [];
   const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
   const buttons = (card.buttons ?? []).slice(0, 5).map((button, i) =>
     "url" in button
@@ -53,11 +55,11 @@ export function parseControl(customId: string, values: string[] = []) {
 
 const CANNOT_DM = 50007;
 
-export const createSendCard = (client: Client, logError: (what: string, error: unknown) => void): SendCard => async (userId, cardId, card) => {
+export const createSendCard = (client: Client, logError: (what: string, error: unknown) => void, languageOf: (userId: string) => Promise<string | null>): SendCard => async (userId, cardId, card) => {
   try {
     // Discord drops a second message with the same nonce, in case Ver stopped before noting that this one was sent.
     await client.users.send(userId, {
-      ...renderCard(cardId, card), ...(card.text !== undefined && { flags: MessageFlags.SuppressEmbeds }), nonce: `card-${cardId}`, enforceNonce: true,
+      ...renderCard(cardId, card, [], undefined, await languageOf(userId)), ...(card.text !== undefined && { flags: MessageFlags.SuppressEmbeds }), nonce: `card-${cardId}`, enforceNonce: true,
     });
     return "sent";
   } catch (error) {

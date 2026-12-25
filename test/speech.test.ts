@@ -105,9 +105,13 @@ test("measures a voice note for Discord", () => {
 
 test("speaks each language with its own voice, in the format Discord plays", async () => {
   const bodies: any[] = [];
-  const speak = createSpeaker(async (path, body) => (assert.equal(path, "/text-to-speech"), bodies.push(body), { audios: [ogg([10], 48_000).toString("base64")] }));
+  const speak = createSpeaker(async (path, body) => (assert.equal(path, "/text-to-speech"), bodies.push(body), { audios: [ogg([10], 48_000).toString("base64")] }), async (text, code) => `${code} ${text}`);
   for (const text of ["Done!", "कल 9 बजे bill का reminder", "நாளை phone செய்", "ପଠାନ୍ତୁ"]) assert.equal((await speak(text)).seconds, 1);
   assert.deepEqual(bodies.map((body) => body.language_code), ["en-IN", "hi-IN", "ta-IN", "od-IN"]);
+  bodies.length = 0;
+  for (const [text, language] of [["उद्या bill भर", "mr-IN"], ["Kal bill bharna", "hi-Latn"], ["Naalai phone sei", "ta-Latn"], ["நாளை", "en-IN"]] as const) await speak(text, language);
+  assert.deepEqual(bodies.map((body) => body.language_code), ["mr-IN", "hi-IN", "ta-IN", "ta-IN"]);
+  assert.deepEqual(bodies.map((body) => body.text), ["उद्या bill भर.", "Kal bill bharna.", "ta-IN Naalai phone sei.", "நாளை."]);
   assert.deepEqual([bodies[0].model, bodies[0].output_audio_codec, bodies[0].speech_sample_rate], ["bulbul:v4-flash", "opus", "48000"]);
   await assert.rejects(speak("```\ncode\n```"), SarvamError);
 });
@@ -126,6 +130,6 @@ test("a user can change when replies are spoken, and only their own", async () =
   for (const id of [ALICE, BOB]) await createChatStore(asUser).ensureUser(id);
   assert.match(((await tools.run(ALICE, "set_voice_replies", { when: "loudly" })) as any).problem, /Use one of/);
   await tools.run(ALICE, "set_voice_replies", { when: "never" });
-  assert.deepEqual([await settings.get(ALICE), await settings.get(BOB)], [{ voiceReplies: "never" }, { voiceReplies: "when_spoken" }]);
+  assert.deepEqual([(await settings.get(ALICE)).voiceReplies, (await settings.get(BOB)).voiceReplies], ["never", "when_spoken"]);
   assert.match(await tools.describe(ALICE), /only when asked/);
 });

@@ -6,7 +6,7 @@ export type Message = { content: string; components?: object[] };
 const button = (label: string, custom_id: string, style: number) => ({ type: 2, label, custom_id, style });
 
 export const WELCOME: Message = {
-  content: `**Hi, I'm Ver.** I help you stop putting things off, in English or Hinglish.
+  content: `**Hi, I'm Ver.** I help you stop putting things off, in English, Hinglish or 10 Indian languages. Type or send a voice message.
 
 - ⏰ I remind you until it's done
 - 👀 I watch your GitHub PRs and issues

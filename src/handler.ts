@@ -68,6 +68,7 @@ export function createHandler({ invited, listen, answer, speak, postCard, logErr
       const spoken = Boolean(message.audio);
       try {
         let { text } = message;
+        let heardLanguage: string | undefined;
         if (message.audio) {
           const heard = await listen(message.userId, message.audio).catch((error) => {
             logError("listen", error);
@@ -75,9 +76,10 @@ export function createHandler({ invited, listen, answer, speak, postCard, logErr
           });
           if ("problem" in heard) return await message.reply(heard.problem);
           await message.reply(heardLine(heard.text));
+          heardLanguage = heard.language;
           text = [text.trim(), heard.text].filter(Boolean).join("\n\n");
         }
-        const reply = await answer(message.userId, text, { spoken }).catch((error) => logError("answer", error));
+        const reply = await answer(message.userId, text, { spoken, heard: heardLanguage }).catch((error) => logError("answer", error));
         if (reply === undefined) return await message.reply(REPLIES.unavailable);
         await deliver(message, reply, spoken);
       } finally {

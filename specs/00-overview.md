@@ -56,6 +56,7 @@ Both use the same agent and data.
 | 07 | Mac app | To write |
 | [08](08-voice-messages.md) | Understanding voice messages | Built |
 | [09](09-voice-replies.md) | Voice replies | Built |
+| [10](10-languages.md) | Languages | Built |
 
 ## Decisions
 
@@ -68,7 +69,7 @@ Both use the same agent and data.
 | Quiet hours | None. Alerts arrive when things happen, and can be muted |
 | Changes to the outside world | Need a tap, unless the user gave a standing permission for that kind of chore |
 | Approvals | Expire after 24 hours, and nothing is sent |
-| Reply language | Matches the user: English or Hinglish |
+| Reply language | Matches the user: English, Hinglish or 10 Indian languages. The user can fix one |
 | Email storage | Full emails are never stored |
 | Chat history | Deleted after 30 days |
 
