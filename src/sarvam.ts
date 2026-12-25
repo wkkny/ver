@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ToolDefinition = { type: "function"; function: { name: string; description: string; parameters: object } };
 export type ChatMessage =
@@ -42,6 +44,20 @@ export function createSarvam(apiKey: string, fetchFn: typeof fetch = fetch): Sar
   };
 }
 
+/** Now and then the model writes a tool call into its reply instead of making it. The user must not see it, and it still has to run. */
+function takeWrittenCalls(content: string, tools: ToolDefinition[]): { text: string; written: ToolCall[] } {
+  const written: ToolCall[] = [];
+  const text = content
+    .replace(/<\|tool_calls?_[\s\S]*$/, "")
+    .replace(/<function=(\w+)>([\s\S]*?)(?:<\/function>|$)/g, (_, name: string, args: string) => {
+      if (tools.some((tool) => tool.function.name === name)) {
+        written.push({ id: `written-${randomUUID()}`, type: "function", function: { name, arguments: args.trim() || "{}" } });
+      }
+      return "";
+    });
+  return { text: text.trim(), written };
+}
+
 type ChatOptions = { model?: string; effort?: string | undefined; timeoutMs?: number };
 
 /** Chats with one model. Every model that Sarvam hosts takes the same request. */
@@ -51,9 +67,8 @@ export function createSarvamChat(request: SarvamRequest, { model = "sarvam-105b"
     const body = await request("/v2/chat/completions",
       { model, messages, max_tokens: 6000, temperature: 0.4, ...(effort && { reasoning_effort: effort }), ...(tools?.length && { tools }) }, { timeoutMs, signal });
     const message = body?.choices?.[0]?.message;
-    // Without tools to call, the model sometimes writes a tool call into its reply.
-    const text = (message?.content ?? "").replace(/<\|tool_calls?_[\s\S]*$/, "").trim();
-    const toolCalls = message?.tool_calls ?? [];
+    const { text, written } = takeWrittenCalls(message?.content ?? "", tools ?? []);
+    const toolCalls: ToolCall[] = message?.tool_calls?.length ? message.tool_calls : written;
     if (!text && !toolCalls.length) throw new SarvamError("Empty reply");
     return { text, toolCalls };
   };

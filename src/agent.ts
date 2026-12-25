@@ -86,7 +86,7 @@ export function createAgent({ chat, store, dailyLimit, tools, readReply, readCla
     if (!history) return limitReached(limit);
     const chooseLanguage = async () => (await languages?.choose(userId, words, heard)) ?? ENGLISH;
     const text = document ? withDocument(words, document) : words;
-    let [state, language] = await Promise.all([tools?.describe(userId) ?? "", chooseLanguage()]);
+    let [state, expected, language] = await Promise.all([tools?.describe(userId) ?? "", tools?.expect?.(userId) ?? "", chooseLanguage()]);
     const quick = document ? undefined : await readReply?.(userId, text, language).catch((error) => void logError("decision", error));
     if (quick) {
       await store.save(userId, text, quick.answer.text, quick.steps);
@@ -97,8 +97,9 @@ export function createAgent({ chat, store, dailyLimit, tools, readReply, readCla
       ...history,
       { role: "user", content: text },
     ];
-    const remind = () => [...(spoken ? [SPOKEN] : []), ...(document ? [words.trim() ? DO_AS_ASKED : SET_ALL] : []), REACTION_REMINDER, languageReminder(language)].join("\n");
+    const remind = () => [...(spoken ? [SPOKEN] : []), ...(document ? [words.trim() ? DO_AS_ASKED : SET_ALL] : []), REACTION_REMINDER, ...(expected ? [expected] : []), languageReminder(language)].join("\n");
     const { reply: raw, steps, controls: fromTool } = await think(userId, messages, remind, async (tool) => {
+      expected = "";
       if (tool === "set_language") language = await chooseLanguage();
     });
     const taken = takeReaction(raw);

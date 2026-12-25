@@ -23,7 +23,7 @@ Some choices need a judgement, not a sentence. Sarvam Prism answers yes-or-no qu
 
 - Prism compares the message with every reminder sent in the last 12 hours. It understands any of Ver's languages, typed or spoken.
 - If exactly one reminder is clearly finished and the message asks for nothing else, Ver finishes it at once, without asking Sarvam 105B.
-- Anything less clear, such as "done" when two reminders are waiting, goes to the agent as usual.
+- Anything less clear, such as "done" when two reminders are waiting, goes to the agent as usual. The agent is told which reminders are waiting, so it can finish one or ask which.
 
 ## Checking what Ver says
 
