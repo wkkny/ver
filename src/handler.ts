@@ -1,5 +1,6 @@
 import type { Answer, AskOptions } from "./agent.ts";
 import type { Card } from "./cards.ts";
+import type { ReadFiles, SentFile } from "./documents.ts";
 import type { Audio, Listen } from "./listen.ts";
 import { createKeyedQueue } from "./queue.ts";
 import type { VoiceNote } from "./text-to-speech.ts";
@@ -12,7 +13,8 @@ export type Incoming = {
   isDM: boolean;
   /** A voice message, or an audio file. */
   audio?: Audio | undefined;
-  hasAttachment: boolean;
+  /** Photos, PDFs and any other files. */
+  files?: SentFile[];
   text: string;
   reply: (text: string) => Promise<void>;
   react: (emoji: string) => Promise<void>;
@@ -24,6 +26,7 @@ export type Incoming = {
 type Options = {
   invited: ReadonlySet<string>;
   listen: Listen;
+  readFiles: ReadFiles;
   answer: (userId: string, text: string, options?: AskOptions) => Promise<Answer>;
   /** Returns the reply as audio, or nothing if this user wants only text. */
   speak: (userId: string, text: string, asked: { spoken: boolean; readAloud: boolean }) => Promise<VoiceNote | undefined>;
@@ -36,7 +39,7 @@ export const REPLIES = {
   notInvited: "Hi! Ver is invite-only for now, so I can't help yet.",
   notHeard: "I couldn't listen to that. Try again in a minute, or type it out?",
   notSpoken: "I couldn't turn that into audio this time, so here it is only as text.",
-  attachment: "I can only use text and audio for now. Could you type it out, or send a voice message?",
+  notRead: "I couldn't open that. Try again in a minute?",
   unavailable: "I can't think right now. Try again in a minute?",
 };
 
@@ -45,7 +48,7 @@ const HEARD_LIMIT = 400;
 /** Shows what Ver heard, in small text, so a mistake is easy to spot. */
 const heardLine = (text: string) => `-# 🎙️ ${escapeMarkdown(text.length > HEARD_LIMIT ? `${text.slice(0, HEARD_LIMIT)}…` : text)}`;
 
-export function createHandler({ invited, listen, answer, speak, postCard, logError }: Options) {
+export function createHandler({ invited, listen, readFiles, answer, speak, postCard, logError }: Options) {
   const enqueue = createKeyedQueue();
   const turnedAway = new Set<string>();
   const seen = new Set<string>();
@@ -62,7 +65,8 @@ export function createHandler({ invited, listen, answer, speak, postCard, logErr
     }
 
     await enqueue(message.userId, async () => {
-      if (!message.audio && !message.text.trim()) return message.hasAttachment ? message.reply(REPLIES.attachment) : undefined;
+      const files = message.files ?? [];
+      if (!message.audio && !files.length && !message.text.trim()) return;
 
       const stopTyping = message.typing();
       const spoken = Boolean(message.audio);
@@ -79,7 +83,16 @@ export function createHandler({ invited, listen, answer, speak, postCard, logErr
           heardLanguage = heard.language;
           text = [text.trim(), heard.text].filter(Boolean).join("\n\n");
         }
-        const reply = await answer(message.userId, text, { spoken, heard: heardLanguage }).catch((error) => logError("answer", error));
+        let document: string | undefined;
+        if (files.length) {
+          const read = await readFiles(message.userId, files).catch((error) => {
+            logError("document", error);
+            return { problem: REPLIES.notRead };
+          });
+          if ("problem" in read) return await message.reply(read.problem);
+          document = read.document;
+        }
+        const reply = await answer(message.userId, text, { spoken, heard: heardLanguage, document }).catch((error) => logError("answer", error));
         if (reply === undefined) return await message.reply(REPLIES.unavailable);
         await deliver(message, reply, spoken);
       } finally {

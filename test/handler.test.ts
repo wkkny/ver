@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Answer } from "../src/agent.ts";
 import { createHandler, REPLIES, type Incoming } from "../src/handler.ts";
+import type { ReadFiles } from "../src/documents.ts";
 import type { Listen } from "../src/listen.ts";
 
 const ALICE = "111111111111111111";
@@ -9,13 +10,13 @@ const BOB = "222222222222222222";
 const STRANGER = "333333333333333333";
 let nextId = 0;
 
-function setup(answer: (userId: string, text: string) => Promise<Answer> = async (_, text) => `re: ${text}`, listen: Listen = async () => ({ text: "call *mom*" })) {
+function setup(answer: (userId: string, text: string) => Promise<Answer> = async (_, text) => `re: ${text}`, listen: Listen = async () => ({ text: "call *mom*" }), readFiles: ReadFiles = async () => ({ document: "a bill" })) {
   const sent: string[] = [];
   const asked: string[] = [];
   const handle = createHandler({
     invited: new Set([ALICE, BOB]),
-    listen,
-    answer: (userId, text) => (asked.push(text), answer(userId, text)),
+    listen, readFiles,
+    answer: (userId, text, { document } = {}) => (asked.push(document ? `${text} + ${document}` : text), answer(userId, text)),
     speak: async (_, text, { spoken, readAloud }) => {
       if (text === "unspeakable") throw new Error("down");
       return spoken || readAloud ? { audio: Buffer.from(text), seconds: 1, waveform: "" } : undefined;
@@ -25,7 +26,7 @@ function setup(answer: (userId: string, text: string) => Promise<Answer> = async
   });
   const send = (text: string, extra: Partial<Incoming> = {}) =>
     handle({
-      id: String(nextId++), userId: ALICE, isBot: false, isDM: true, hasAttachment: false, text,
+      id: String(nextId++), userId: ALICE, isBot: false, isDM: true, text,
       reply: async (reply) => void sent.push(reply),
       react: async (emoji) => void sent.push(`react: ${emoji}`),
       sendVoice: async ({ audio }) => void sent.push(`voice: ${audio}`),
@@ -85,19 +86,29 @@ test("explains a failure and keeps working", async () => {
   assert.deepEqual(sent, [REPLIES.unavailable, "back"]);
 });
 
-test("says it can't use other attachments", async () => {
-  const { send, sent, asked } = setup();
-  await send("", { hasAttachment: true });
-  assert.deepEqual(sent, [REPLIES.attachment]);
-  assert.deepEqual(asked, []);
+const files = [{ url: "https://cdn.discordapp.com/bill.pdf", name: "bill.pdf", type: "application/pdf", bytes: 10 }];
+
+test("reads a document, with or without words", async () => {
+  const { send, asked } = setup();
+  await send("", { files });
+  await send("when is it due?", { files });
+  assert.deepEqual(asked, [" + a bill", "when is it due? + a bill"]);
+});
+
+test("says so when it can't read a document, without asking the agent", async () => {
+  const failing = setup(undefined, undefined, async () => { throw new Error("down"); });
+  await failing.send("", { files });
+  const blurry = setup(undefined, undefined, async () => ({ problem: "too blurry" }));
+  await blurry.send("what is this?", { files });
+  assert.deepEqual([failing.sent, blurry.sent, failing.asked, blurry.asked], [[REPLIES.notRead], ["too blurry"], [], []]);
 });
 
 const audio = { url: "https://cdn.discordapp.com/voice.ogg", type: "audio/ogg", bytes: 10, seconds: 3 };
 
 test("shows what it heard in a voice message, then answers it", async () => {
   const { send, sent, asked } = setup();
-  await send("", { audio, hasAttachment: true });
-  await send("from my walk:", { audio, hasAttachment: true });
+  await send("", { audio });
+  await send("from my walk:", { audio });
   assert.deepEqual(asked, ["call *mom*", "from my walk:\n\ncall *mom*"]);
   assert.deepEqual(sent.slice(0, 3), ["-# 🎙️ call \\*mom\\*", "re: call *mom*", "voice: re: call *mom*"]);
 });

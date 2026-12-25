@@ -47,8 +47,9 @@ export const PHRASES = [
   // Problems
   "That didn't work.", "Try again in a minute.", "I can't think right now.", "Try again in a minute?", "You've used all {n} of today's messages.",
   "The count resets at midnight, India time.", "I couldn't listen to that.", "Try again in a minute, or type it out?",
-  "I couldn't turn that into audio this time, so here it is only as text.", "I can only use text and audio for now.",
-  "Could you type it out, or send a voice message?", "That's too long for me.", "Could you keep it under {n} minutes?",
+  "I couldn't turn that into audio this time, so here it is only as text.", "I couldn't open that.",
+  "I can only read text, audio, PDFs, and JPG or PNG photos.", "That's too much for me to read.", "Could you send up to {n} files, with {m} pages in all?",
+  "I couldn't read that.", "Could you try a sharper, brighter photo?", "That's too long for me.", "Could you keep it under {n} minutes?",
   "I couldn't hear any words in that.", "Could you try again?",
 ];
 

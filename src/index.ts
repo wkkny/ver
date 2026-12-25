@@ -1,6 +1,7 @@
 import { AttachmentBuilder, Client, Events, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import { createAgent } from "./agent.ts";
 import { createDecider } from "./decisions.ts";
+import { createDocumentReader, createExtractor } from "./documents.ts";
 import { createButtonHandler, createStartHandler, type StartChoice } from "./buttons.ts";
 import { createOutbox, usersWithUnsentCards } from "./cards.ts";
 import { createChatStore, deleteOldData } from "./chat-store.ts";
@@ -81,6 +82,7 @@ const tapStart = createStartHandler({ invited, store, connections, exclusive });
 const handle = createHandler({
   invited, logError, postCard: outbox.post,
   listen: createListener({ transcribe: createTranscriber(sarvam), store, dailyLimit }),
+  readFiles: createDocumentReader({ extract: createExtractor(sarvam), store, dailyLimit }),
   answer: createAgent({ chat, store, dailyLimit, tools, languages, readReply: createReplyReader(decide, reminders), logError }),
   async speak(userId, text, { spoken, readAloud }) {
     const { voiceReplies, language } = await settings.get(userId);
@@ -125,7 +127,7 @@ client.on(Events.MessageCreate, (message) => {
     isBot: message.author.bot,
     isDM: channel.isDMBased(),
     audio: audio && { url: audio.url, type: audio.contentType ?? "audio/ogg", bytes: audio.size, seconds: audio.duration ?? undefined },
-    hasAttachment: message.attachments.size > 0,
+    files: audio ? [] : message.attachments.map((file) => ({ url: file.url, name: file.name, type: file.contentType ?? "", bytes: file.size })),
     text: message.content,
     reply: async (text) => {
       if (channel.isSendable()) await channel.send({ content: localize(text, await languageOf(message.author.id)), flags: MessageFlags.SuppressEmbeds });
