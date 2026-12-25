@@ -48,7 +48,8 @@ export function createSarvamChat(request: SarvamRequest, timeoutMs = 45_000): Ch
     const body = await request("/v2/chat/completions",
       { model: "sarvam-105b", messages, max_tokens: 6000, temperature: 0.4, ...(tools?.length && { tools }) }, { timeoutMs, signal });
     const message = body?.choices?.[0]?.message;
-    const text = message?.content?.trim() ?? "";
+    // Without tools to call, the model sometimes writes a tool call into its reply.
+    const text = (message?.content ?? "").replace(/<\|tool_calls?_[\s\S]*$/, "").trim();
     const toolCalls = message?.tool_calls ?? [];
     if (!text && !toolCalls.length) throw new SarvamError("Empty reply");
     return { text, toolCalls };

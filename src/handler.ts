@@ -2,6 +2,7 @@ import type { Answer, AskOptions } from "./agent.ts";
 import type { Card } from "./cards.ts";
 import type { Audio, Listen } from "./listen.ts";
 import { createKeyedQueue } from "./queue.ts";
+import type { VoiceNote } from "./text-to-speech.ts";
 import { escapeMarkdown, splitMessage, toDiscordMarkdown } from "./text.ts";
 
 export type Incoming = {
@@ -15,6 +16,7 @@ export type Incoming = {
   text: string;
   reply: (text: string) => Promise<void>;
   react: (emoji: string) => Promise<void>;
+  sendVoice: (note: VoiceNote) => Promise<void>;
   /** Shows "typing" until the returned function is called. */
   typing: () => () => void;
 };
@@ -23,6 +25,8 @@ type Options = {
   invited: ReadonlySet<string>;
   listen: Listen;
   answer: (userId: string, text: string, options?: AskOptions) => Promise<Answer>;
+  /** Returns the reply as audio, or nothing if this user wants only text. */
+  speak: (userId: string, text: string, asked: { spoken: boolean; readAloud: boolean }) => Promise<VoiceNote | undefined>;
   /** Sends a reply that has buttons or menus. */
   postCard: (userId: string, card: Card) => Promise<void>;
   logError: (what: string, error: unknown) => void;
@@ -31,6 +35,7 @@ type Options = {
 export const REPLIES = {
   notInvited: "Hi! Ver is invite-only for now, so I can't help yet.",
   notHeard: "I couldn't listen to that. Try again in a minute, or type it out?",
+  notSpoken: "I couldn't turn that into audio this time, so here it is only as text.",
   attachment: "I can only use text and audio for now. Could you type it out, or send a voice message?",
   unavailable: "I can't think right now. Try again in a minute?",
 };
@@ -40,7 +45,7 @@ const HEARD_LIMIT = 400;
 /** Shows what Ver heard, in small text, so a mistake is easy to spot. */
 const heardLine = (text: string) => `-# 🎙️ ${escapeMarkdown(text.length > HEARD_LIMIT ? `${text.slice(0, HEARD_LIMIT)}…` : text)}`;
 
-export function createHandler({ invited, listen, answer, postCard, logError }: Options) {
+export function createHandler({ invited, listen, answer, speak, postCard, logError }: Options) {
   const enqueue = createKeyedQueue();
   const turnedAway = new Set<string>();
   const seen = new Set<string>();
@@ -60,7 +65,7 @@ export function createHandler({ invited, listen, answer, postCard, logError }: O
       if (!message.audio && !message.text.trim()) return message.hasAttachment ? message.reply(REPLIES.attachment) : undefined;
 
       const stopTyping = message.typing();
-      let reply: Answer;
+      const spoken = Boolean(message.audio);
       try {
         let { text } = message;
         if (message.audio) {
@@ -72,20 +77,31 @@ export function createHandler({ invited, listen, answer, postCard, logError }: O
           await message.reply(heardLine(heard.text));
           text = [text.trim(), heard.text].filter(Boolean).join("\n\n");
         }
-        reply = await answer(message.userId, text, { spoken: Boolean(message.audio) });
-      } catch (error) {
-        logError("answer", error);
-        reply = REPLIES.unavailable;
+        const reply = await answer(message.userId, text, { spoken }).catch((error) => logError("answer", error));
+        if (reply === undefined) return await message.reply(REPLIES.unavailable);
+        await deliver(message, reply, spoken);
       } finally {
         stopTyping();
       }
-      const { text, controls, reaction } = typeof reply === "string" ? { text: reply, controls: undefined, reaction: undefined } : reply;
-      // Not awaited: a slow or failed reaction must not hold up the reply.
-      if (reaction) message.react(reaction).catch((error) => logError("reaction", error));
-      const parts = text ? splitMessage(toDiscordMarkdown(text)) : [];
-      const last = controls && { title: "", lines: [], text: parts.pop() ?? "", ...controls };
-      for (const part of parts) await message.reply(part);
-      if (last) await postCard(message.userId, last);
     });
   };
+
+  async function deliver(message: Incoming, reply: Answer, spoken: boolean) {
+    const { text, controls, reaction, readAloud = false } = typeof reply === "string" ? { text: reply } as Exclude<Answer, string> : reply;
+    // Not awaited: a slow or failed reaction must not hold up the reply.
+    if (reaction) message.react(reaction).catch((error) => logError("reaction", error));
+    const parts = text ? splitMessage(toDiscordMarkdown(text)) : [];
+    const last = controls && { title: "", lines: [], text: parts.pop() ?? "", ...controls };
+    for (const part of parts) await message.reply(part);
+    if (last) await postCard(message.userId, last);
+    if (!text) return;
+    // The text goes first, so nobody waits for the audio.
+    try {
+      const note = await speak(message.userId, text, { spoken, readAloud });
+      if (note) await message.sendVoice(note);
+    } catch (error) {
+      logError("speak", error);
+      if (readAloud) await message.reply(REPLIES.notSpoken);
+    }
+  }
 }

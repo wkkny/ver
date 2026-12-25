@@ -1,4 +1,4 @@
-import { Client, Events, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
+import { AttachmentBuilder, Client, Events, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import { createAgent } from "./agent.ts";
 import { createButtonHandler, createStartHandler, type StartChoice } from "./buttons.ts";
 import { createOutbox, usersWithUnsentCards } from "./cards.ts";
@@ -17,8 +17,11 @@ import { createKeyedQueue } from "./queue.ts";
 import { createReminders, usersWithDueReminders } from "./reminders/reminders.ts";
 import { createReminderTools } from "./reminders/tools.ts";
 import { createSarvam, createSarvamChat } from "./sarvam.ts";
+import { createSettings } from "./settings.ts";
 import { createTranscriber } from "./speech-to-text.ts";
+import { createSpeaker } from "./text-to-speech.ts";
 import { combineToolsets } from "./tools.ts";
+import { createVoiceTools } from "./voice-tools.ts";
 import { splitMessage, toDiscordMarkdown } from "./text.ts";
 
 const CHECK_GITHUB_EVERY_MS = 60_000;
@@ -48,6 +51,8 @@ const sarvam = createSarvam(required(process.env, "SARVAM_API_KEY"));
 const chat = createSarvamChat(sarvam);
 const asUser = createAsUser(db.transaction);
 const store = createChatStore(asUser);
+const settings = createSettings(asUser);
+const speak = createSpeaker(sarvam);
 const outbox = createOutbox(asUser, createSendCard(client, logError));
 const exclusive = createKeyedQueue();
 const connections = createConnections({
@@ -58,7 +63,7 @@ const connections = createConnections({
 });
 const github = createGitHubTools({ asUser, connections, outbox, exclusive });
 const reminders = createReminders(asUser);
-const tools = combineToolsets(github, createReminderTools(reminders, outbox));
+const tools = combineToolsets(github, createReminderTools(reminders, outbox), createVoiceTools(settings));
 const poller = createPoller({ asUser, transaction: db.transaction, connections, outbox, exclusive, invited, logError });
 const tapButton = createButtonHandler({ asUser, invited, connections, github, reminders, store, chat, dailyLimit, exclusive, logError });
 const tapStart = createStartHandler({ invited, store, connections, exclusive });
@@ -66,6 +71,10 @@ const handle = createHandler({
   invited, logError, postCard: outbox.post,
   listen: createListener({ transcribe: createTranscriber(sarvam), store, dailyLimit }),
   answer: createAgent({ chat, store, dailyLimit, tools, logError }),
+  async speak(userId, text, { spoken, readAloud }) {
+    const { voiceReplies } = await settings.get(userId);
+    return readAloud || voiceReplies === "always" || (spoken && voiceReplies === "when_spoken") ? speak(text) : undefined;
+  },
 });
 
 async function checkGitHub() {
@@ -108,6 +117,11 @@ client.on(Events.MessageCreate, (message) => {
     text: message.content,
     reply: async (text) => {
       if (channel.isSendable()) await channel.send({ content: text, flags: MessageFlags.SuppressEmbeds });
+    },
+    sendVoice: async ({ audio, seconds, waveform }) => {
+      if (!channel.isSendable()) return;
+      const file = new AttachmentBuilder(audio, { name: "voice-message.ogg" }).setDuration(seconds).setWaveform(waveform);
+      await channel.send({ files: [file], flags: MessageFlags.IsVoiceMessage });
     },
     react: async (emoji) => void (await message.react(emoji)),
     typing: () => {

@@ -1,6 +1,7 @@
 import { limitReached, type ChatStore, type Step } from "./chat-store.ts";
 import { REACTION_REMINDER, takeReaction } from "./reactions.ts";
 import type { Chat, ChatMessage } from "./sarvam.ts";
+import { READ_ALOUD } from "./voice-tools.ts";
 import { ResultWithControls, type ReplyControls, type Toolset } from "./tools.ts";
 
 const INSTRUCTIONS = `You are Ver, a personal agent on Discord that helps people stop putting things off.
@@ -11,7 +12,7 @@ Language: reply in the language and script of the user's latest message.
 - Hinglish (Hindi in Latin letters): reply in Hinglish using Latin letters, never Devanagari.
 Do not translate names, code or titles.
 
-What works today: text and voice messages, chatting, planning or breaking down a task, drafting text the user can copy, reminders, and GitHub:
+What works today: text and voice messages, replying with audio, chatting, planning or breaking down a task, drafting text the user can copy, reminders, and GitHub:
 connecting it, watching PRs and issues, muting alerts, listing what needs the user, and explaining failed checks.
 Not built yet: email, briefings, and changing anything on GitHub.
 Never claim or promise to do something that is not built yet. If asked for it, say plainly that it is coming.
@@ -52,7 +53,7 @@ function now(date: Date) {
 }
 
 export type AskOptions = { spoken?: boolean };
-export type Answer = string | { text: string; controls?: ReplyControls; reaction?: string };
+export type Answer = string | { text: string; controls?: ReplyControls; reaction?: string; readAloud?: boolean };
 
 type Options = {
   chat: Chat;
@@ -82,7 +83,9 @@ export function createAgent({ chat, store, dailyLimit, tools, logError = () => {
     const reaction = steps.length ? undefined : taken.reaction;
     await store.save(userId, text, reply || reaction || "", steps);
     const controls = fromTool ?? (await tools?.suggest?.(userId, reply));
-    return controls || reaction ? { text: reply, ...(controls && { controls }), ...(reaction && { reaction }) } : reply;
+    const readAloud = steps.some((step) => step.name === READ_ALOUD);
+    return controls || reaction || readAloud
+      ? { text: reply, ...(controls && { controls }), ...(reaction && { reaction }), ...(readAloud && { readAloud }) } : reply;
   };
 
   async function think(userId: string, messages: ChatMessage[], reminder: string): Promise<{ reply: string; steps: Step[]; controls?: ReplyControls | undefined }> {
@@ -93,7 +96,10 @@ export function createAgent({ chat, store, dailyLimit, tools, logError = () => {
     // Only the last tool counts: a list looked up on the way to a change shouldn't offer its buttons.
     let controls: ReplyControls | undefined;
     for (let step = 0; tools && step < MAX_TOOL_STEPS; step++) {
-      const { text, toolCalls } = await chat([...messages, last], { tools: tools.definitions, signal });
+      // Once is enough, but the model likes to ask for audio again instead of writing the reply.
+      const definitions = steps.some((step) => step.name === READ_ALOUD)
+        ? tools.definitions.filter((tool) => tool.function.name !== READ_ALOUD) : tools.definitions;
+      const { text, toolCalls } = await chat([...messages, last], { tools: definitions, signal });
       if (!toolCalls.length) {
         if (steps.length || checked || !CLAIMS_ACTION.test(text)) return { reply: text, steps, controls };
         checked = true;

@@ -16,6 +16,10 @@ function setup(answer: (userId: string, text: string) => Promise<Answer> = async
     invited: new Set([ALICE, BOB]),
     listen,
     answer: (userId, text) => (asked.push(text), answer(userId, text)),
+    speak: async (_, text, { spoken, readAloud }) => {
+      if (text === "unspeakable") throw new Error("down");
+      return spoken || readAloud ? { audio: Buffer.from(text), seconds: 1, waveform: "" } : undefined;
+    },
     postCard: async (_, card) => void sent.push(`card: ${card.text}`),
     logError: () => {},
   });
@@ -24,6 +28,7 @@ function setup(answer: (userId: string, text: string) => Promise<Answer> = async
       id: String(nextId++), userId: ALICE, isBot: false, isDM: true, hasAttachment: false, text,
       reply: async (reply) => void sent.push(reply),
       react: async (emoji) => void sent.push(`react: ${emoji}`),
+      sendVoice: async ({ audio }) => void sent.push(`voice: ${audio}`),
       typing: () => () => {},
       ...extra,
     });
@@ -94,7 +99,7 @@ test("shows what it heard in a voice message, then answers it", async () => {
   await send("", { audio, hasAttachment: true });
   await send("from my walk:", { audio, hasAttachment: true });
   assert.deepEqual(asked, ["call *mom*", "from my walk:\n\ncall *mom*"]);
-  assert.deepEqual(sent.slice(0, 2), ["-# 🎙️ call \\*mom\\*", "re: call *mom*"]);
+  assert.deepEqual(sent.slice(0, 3), ["-# 🎙️ call \\*mom\\*", "re: call *mom*", "voice: re: call *mom*"]);
 });
 
 test("says so when it can't listen, without asking the agent", async () => {
@@ -117,4 +122,19 @@ test("reacts to the message, and still replies when the reaction fails", async (
   assert.deepEqual(sent, ["react: 🎉", "Nice!"]);
   await send("again", { react: async () => { throw new Error("blocked"); } });
   assert.deepEqual(sent.slice(2), ["Nice!"]);
+});
+
+test("reads a reply out when asked, and says so if it can't", async () => {
+  let text = "a poem";
+  const { send, sent } = setup(async () => ({ text, readAloud: true }));
+  await send("read it to me");
+  text = "unspeakable";
+  await send("read it to me");
+  assert.deepEqual(sent, ["a poem", "voice: a poem", "unspeakable", REPLIES.notSpoken]);
+});
+
+test("a failed audio reply to a voice message stays quiet, because the text already arrived", async () => {
+  const { send, sent } = setup(async () => "unspeakable");
+  await send("", { audio });
+  assert.deepEqual(sent.slice(1), ["unspeakable"]);
 });

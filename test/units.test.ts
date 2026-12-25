@@ -49,6 +49,12 @@ test("Sarvam errors never include the key or response text", async () => {
   }
 });
 
+test("a tool call written into a reply never reaches the user", async () => {
+  const content = 'Sure:\n<|tool_calls_section_begin|><|tool_call_begin|>functions.x:0{"a":1}<|tool_call_end|>';
+  const chat = createSarvamChat(async () => ({ choices: [{ message: { content } }] }));
+  assert.equal((await chat([])).text, "Sure:");
+});
+
 test("config needs every key and valid IDs", () => {
   const env = { OWNER_DISCORD_ID: "111111111111111111" };
   assert.deepEqual([...loadInvited({ ...env, INVITED_DISCORD_IDS: "222222222222222222, " })],
