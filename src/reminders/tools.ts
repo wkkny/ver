@@ -1,7 +1,7 @@
 import type { Outbox } from "../cards.ts";
 import { defineTool, ResultWithControls, type Args, type Toolset } from "../tools.ts";
 import { inIndia, parseIndiaTime, REPEATS, type Repeat } from "../time.ts";
-import { createdCard, describeFollowUp, describeWhen, MAX_ACTIVE, type FollowUp, type NewReminder, type Reminder, type Reminders } from "./reminders.ts";
+import { createdCard, describeFollowUp, describeWhen, MAX_ACTIVE, waitingForAnswer, type FollowUp, type NewReminder, type Reminder, type Reminders } from "./reminders.ts";
 
 const MAX_TEXT = 200;
 const YEAR_MS = 366 * 86_400_000;
@@ -165,5 +165,12 @@ export function createReminderTools(reminders: Reminders, outbox: Outbox, clock:
     definitions,
     run: async (userId, name, args) => (Object.hasOwn(tools, name) ? tools[name]!(userId, args) : { problem: "There is no such tool." }),
     describe: async () => "",
+    // Reminder cards aren't part of the chat, so without this the model can't know what "done" is about.
+    async expect(userId) {
+      const waiting = waitingForAnswer(await reminders.list(userId), clock());
+      if (!waiting.length) return "";
+      return `Reminders you sent that aren't marked as done yet: ${JSON.stringify(waiting.map(({ id, text }) => ({ id, text })))}. ` +
+        "If the user says they did one, call finish_reminders with its ID. A bare \"done\" or \"ho gaya\" counts, in any language. If several fit, ask which one. Congratulating them without the tool leaves the reminder on.";
+    },
   };
 }

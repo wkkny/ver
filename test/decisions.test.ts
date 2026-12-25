@@ -7,6 +7,7 @@ import { createClaimReader } from "../src/claims.ts";
 import { createDecider, type Decide } from "../src/decisions.ts";
 import { createAlertTools, createTriage, releaseSummaries } from "../src/github/triage.ts";
 import { createReplyReader } from "../src/reminders/replies.ts";
+import { createReminderTools } from "../src/reminders/tools.ts";
 import { createReminders } from "../src/reminders/reminders.ts";
 import { SarvamError } from "../src/sarvam.ts";
 import { createSettings } from "../src/settings.ts";
@@ -177,4 +178,23 @@ test("a claim that can't be checked goes back to the model once", async () => {
     readClaim: async () => { throw new Error("down"); },
   });
   assert.equal(await answer(ALICE, "hi"), "draft 2");
+});
+
+test("the agent knows which reminders are waiting, so it can finish one when Prism isn't sure", async () => {
+  const { reminders, outbox } = await setupReplies(["Walk my dog"]);
+  await reminders.create(ALICE, { text: "Call mom", at: new Date("2027-01-01T09:00:00+05:30"), repeat: "none", followUp: { minutes: 60, times: 3 } });
+  const tools = createReminderTools(reminders, outbox, () => parseIndiaTime("2026-12-25T09:05")!);
+  const [dog] = await reminders.list(ALICE);
+  const state = await tools.expect!(ALICE);
+  assert.match(state, new RegExp(`"id":"${dog!.id}","text":"Walk my dog"`));
+  assert.doesNotMatch(state, /Call mom/);
+  await tools.run(ALICE, "finish_reminders", { ids: [dog!.id] });
+  assert.equal(await tools.expect!(ALICE), "");
+});
+
+test("a casual ho gaya is sure enough", async () => {
+  const { say, answers, reminders } = await setupReplies(["Walk my dog"]);
+  answers.finished = { "Walk my dog": 0.74 };
+  assert.match((await say("ho gaya")).text, /Done!/);
+  assert.deepEqual(await reminders.list(ALICE), []);
 });

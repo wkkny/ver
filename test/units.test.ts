@@ -62,3 +62,15 @@ test("config needs every key and valid IDs", () => {
   assert.throws(() => loadInvited({ OWNER_DISCORD_ID: "kenny" }), /user IDs/);
   assert.throws(() => required({ SARVAM_API_KEY: " " }, "SARVAM_API_KEY"), /SARVAM_API_KEY/);
 });
+
+test("a tool call written into the reply still runs, and never reaches the user", async () => {
+  let content = 'Great, marking both.\n\n<function=finish_reminders>{"ids":["1","2"]}</function>';
+  const chat = createSarvamChat(async () => ({ choices: [{ message: { content } }] }));
+  const tools = [{ type: "function" as const, function: { name: "finish_reminders", description: "", parameters: {} } }];
+  const reply = await chat([], { tools });
+  assert.equal(reply.text, "Great, marking both.");
+  assert.deepEqual(reply.toolCalls.map((call) => call.function), [{ name: "finish_reminders", arguments: '{"ids":["1","2"]}' }]);
+  assert.deepEqual((await chat([])).toolCalls, []);
+  content = "Hi <function=unknown>{}";
+  assert.deepEqual(await chat([], { tools }), { text: "Hi", toolCalls: [] });
+});

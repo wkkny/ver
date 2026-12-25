@@ -22,6 +22,8 @@ export type Toolset = {
   run: (userId: string, name: string, args: Args) => Promise<unknown>;
   /** A line for the model about this user's current setup. */
   describe: (userId: string) => Promise<string>;
+  /** Something the user's next message is probably about. The model sees it last, until a tool runs. */
+  expect?: (userId: string) => Promise<string>;
   /** Controls for a reply that came without any, such as a Connect button when it says something isn't connected. */
   suggest?: (userId: string, reply: string) => Promise<ReplyControls | undefined>;
 };
@@ -37,6 +39,7 @@ export function combineToolsets(...toolsets: Toolset[]): Toolset {
     definitions: toolsets.flatMap((toolset) => toolset.definitions),
     run: async (userId, name, args) => owners.get(name)?.run(userId, name, args) ?? { problem: "There is no such tool." },
     describe: async (userId) => (await Promise.all(toolsets.map((toolset) => toolset.describe(userId)))).filter(Boolean).join("\n"),
+    expect: async (userId) => (await Promise.all(toolsets.map((toolset) => toolset.expect?.(userId)))).filter(Boolean).join("\n"),
     async suggest(userId, reply) {
       for (const toolset of toolsets) {
         const controls = await toolset.suggest?.(userId, reply);

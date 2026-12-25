@@ -42,6 +42,12 @@ export const describeFollowUp = ({ minutes, times }: FollowUp) =>
 export const describeWhen = (reminder: Pick<Reminder, "dueAt" | "repeat">) =>
   inIndia(reminder.dueAt) + (reminder.repeat === "none" ? "" : `, then ${REPEAT_NAMES[reminder.repeat]}`);
 
+const FRESH_MS = 12 * 3_600_000;
+
+/** Reminders that were sent in the last 12 hours and aren't done. A message such as "ho gaya" is probably about one of these. */
+export const waitingForAnswer = (reminders: Reminder[], now: Date) =>
+  reminders.filter(({ sent, sentAt }) => sent > 0 && sentAt && now.getTime() - sentAt.getTime() <= FRESH_MS);
+
 const PRESETS: { label: string; followUp: FollowUp }[] = [
   { label: "Every 10 minutes", followUp: { minutes: 10, times: 3 } },
   { label: "Every 30 minutes", followUp: { minutes: 30, times: 3 } },
