@@ -9,6 +9,7 @@ export const WELCOME: Message = {
   content: `**Hi, I'm Ver.** I help you stop putting things off, in English, Hinglish or 10 Indian languages. Type or send a voice message.
 
 - ⏰ I remind you until it's done
+- 📄 Send me a photo or PDF of a bill or notice, and I'll set the reminders
 - 👀 I watch your GitHub PRs and issues
 - 🔍 I explain why checks failed
 - ✍️ I break tasks into small steps and write drafts

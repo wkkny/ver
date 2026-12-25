@@ -58,6 +58,7 @@ Both use the same agent and data.
 | [09](09-voice-replies.md) | Voice replies | Built |
 | [10](10-languages.md) | Languages | Built |
 | [11](11-decisions.md) | Urgent alerts and finished reminders | Built |
+| [12](12-documents.md) | Reminders from photos and PDFs | Built |
 
 ## Decisions
 

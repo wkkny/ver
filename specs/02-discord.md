@@ -29,7 +29,7 @@ The time is saved now. The briefing itself arrives with spec 04.
 ## Rules
 
 - **D1.** Ver responds only in DMs. Messages in servers are ignored.
-- **D2.** Text and audio. Voice messages and audio files are covered in [08](08-voice-messages.md). For other attachments, Ver says what it can use.
+- **D2.** Text, audio, photos and PDFs. See [08](08-voice-messages.md) for audio and [12](12-documents.md) for documents. For other attachments, Ver says what it can use.
 - **D3.** Ver shows "typing" while it works.
 - **D4.** One user's messages are handled in order. Different users don't wait for each other.
 - **D5.** Replies are short. Anything over Discord's message limit is split at a paragraph, never mid-word.
