@@ -18,7 +18,7 @@ export const PHRASES = [
   "I was offline.", "This was due {when}.", "Reminder {n} of {m}", "Still waiting: {text}",
   "I won't remind you again about this one, but it stays on your list.", "That's the last one until {when}.",
   "Done", "Delete", "In 1 hour", "Another time", "In 10 minutes", "In 3 hours", "Tomorrow", "In a week", "Mark one as done", "Delete one",
-  "Done!", "Next: {when}.", "Reminder deleted.", "This one is already finished, deleted or replaced by a newer reminder.",
+  "Done!", "Next: {when}.", "Not done yet", "Reminder deleted.", "This one is already finished, deleted or replaced by a newer reminder.",
   "What should I remind you about, and when?", "For example: {text}.",
   // GitHub changes
   "New PR {item}", "New issue {item}", "{who} approved {item}", "{who} asked for changes on {item}", "{who} reviewed {item}",
@@ -27,7 +27,7 @@ export const PHRASES = [
   "Merge conflict on {item}", "{item} is closed",
   "New PR", "New issue", "{who} approved", "{who} asked for changes", "{who} reviewed", "{who} commented", "{n} new comments",
   "Your review is needed", "{who} assigned you", "{who} merged", "{who} closed", "{who} reopened", "Checks failed", "Checks pass again", "Merge conflict",
-  "Opened by {who}", "From {names}", "{n} of {m} checks failed: {names}", "What changed while you had alerts muted", "And {n} more.",
+  "Opened by {who}", "From {names}", "{n} of {m} checks failed: {names}", "What changed while you had alerts muted", "And {n} more.", "{n} GitHub updates that could wait",
   "Open", "Explain", "Mute", "This, for 1 hour", "This, for 1 day", "This, for 1 week", "The whole repo, for 1 day",
   "Muted until {when}.", "{repo} muted until {when}.", "Unmuted.", "Anything held back arrives in a minute.", "Unmute", "Unmute all",
   // Watches
@@ -109,6 +109,8 @@ export function localize(text: string, tag: string | null | undefined): string {
   const locale = tag ? loadLocale(tag) : undefined;
   if (!locale) return text;
   return text.split("\n").map((line) => {
+    const link = /^\[(.*)\]\((\S+)\)$/.exec(line);
+    if (link) return `[${localize(link[1]!, tag)}](${link[2]})`;
     const [, before, words, after] = /^((?:[\p{Extended_Pictographic}\uFE0F\u200D]+ |- )*)(.*?)((?: ?\p{Extended_Pictographic})*)$/u.exec(line)!;
     if (!words) return line;
     const whole = find(words, tag!, locale);

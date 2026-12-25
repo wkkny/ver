@@ -60,7 +60,7 @@ Status: draft for review. Depends on [01](01-foundation.md) and [02](02-discord.
 - **G9.** When an individually watched PR or issue closes, that watch ends, and Ver says so.
 - **G10.** If the repo name is unclear, Ver offers the closest matches as buttons.
 - **G11.** Up to 20 watches per user.
-- **G12.** Alerts are written by ordinary code and cost no credits. Sarvam is used for chat and **Explain**.
+- **G12.** Alerts are written by ordinary code. Sarvam Prism decides which can wait for a summary ([11](11-decisions.md)).
 - **G13.** **Explain** uses the relevant part of the failed check's log. If the log isn't available, Ver says so and doesn't guess.
 
 ## Connecting GitHub

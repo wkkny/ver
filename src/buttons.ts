@@ -71,6 +71,10 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
           const finished = await reminders.finish(userId, action.id, action.due);
           return await update(card, used, !finished ? GONE : finished.next ? `Done! Next: ${inIndia(finished.next)}.` : "Done! 🎉");
         }
+        case "reminder_reopen": {
+          const next = await reminders.reopen(userId, action.id, action.due);
+          return await update(card, used, next ? `I'll remind you ${inIndia(next)}.` : GONE);
+        }
         case "reminder_delete": {
           const [removed] = await reminders.remove(userId, [action.id]);
           return await update(card, used, removed ? "Reminder deleted." : GONE);

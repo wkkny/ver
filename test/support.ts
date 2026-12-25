@@ -6,6 +6,7 @@ import { createAsUser, migrate, type Transaction } from "../src/db.ts";
 import { GitHubError, type GitHub, type SignIn } from "../src/github/api.ts";
 import { createConnections } from "../src/github/connection.ts";
 import { createPoller } from "../src/github/poller.ts";
+import type { Triage } from "../src/github/triage.ts";
 import { createGitHubTools } from "../src/github/tools.ts";
 import { createKeyedQueue } from "../src/queue.ts";
 import { createSettings } from "../src/settings.ts";
@@ -126,7 +127,7 @@ export class FakeGitHub {
   };
 }
 
-export async function setupGitHub(signIn: Partial<SignIn> = {}) {
+export async function setupGitHub(signIn: Partial<SignIn> = {}, triage?: Triage) {
   const { transaction, asUser } = await openTestDatabase();
   const github = new FakeGitHub();
   github.access.set("alice", ["alice/my-app"]).set("bob", ["alice/my-app"]);
@@ -142,7 +143,7 @@ export async function setupGitHub(signIn: Partial<SignIn> = {}) {
   });
   let offset = 0;
   const makePoller = () => createPoller({
-    asUser, transaction, connections, outbox, exclusive, invited: new Set([ALICE, BOB]), logError, now: () => Date.now() + offset,
+    asUser, transaction, connections, outbox, exclusive, invited: new Set([ALICE, BOB]), logError, ...(triage && { triage }), now: () => Date.now() + offset,
   });
   let poller = makePoller();
   const tools = createGitHubTools({ asUser, connections, outbox, exclusive });

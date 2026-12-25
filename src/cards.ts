@@ -7,6 +7,7 @@ import type { FollowUp } from "./reminders/reminders.ts";
 export type Action =
   | { type: "follow_up"; id: string; followUp: FollowUp }
   | { type: "reminder_done"; id: string; due: string }
+  | { type: "reminder_reopen"; id: string; due: string }
   | { type: "snooze"; id: string; due: string; minutes: number }
   | { type: "connect" }
   | { type: "disconnect" }
@@ -51,8 +52,8 @@ export type SendCard = (userId: string, cardId: string, card: Card) => Promise<"
 
 export const MAX_DM_FAILURES = 3;
 
-export async function addCard(query: Query, userId: string, card: Card, keys: string[] = []) {
-  await query("insert into cards (user_id, card, keys) values ($1, $2, $3)", [userId, JSON.stringify(card), keys]);
+export async function addCard(query: Query, userId: string, card: Card, keys: string[] = [], held = false) {
+  await query("insert into cards (user_id, card, keys, held) values ($1, $2, $3, $4)", [userId, JSON.stringify(card), keys, held]);
 }
 
 export type Outbox = ReturnType<typeof createOutbox>;
@@ -63,7 +64,7 @@ export function createOutbox(asUser: AsUser, send: SendCard) {
     enqueue(userId, async () => {
       const pending = await asUser(userId, (query) =>
         query(
-          `select id::text, card from cards where user_id = $1 and sent_at is null
+          `select id::text, card from cards where user_id = $1 and sent_at is null and not held
            and (select dm_failures from users where id = $1) < $2 order by cards.id`,
           [userId, MAX_DM_FAILURES],
         ));
@@ -122,4 +123,4 @@ export const releaseControl = (asUser: AsUser, userId: string, cardId: string, i
     query("update cards set tapped = array_remove(tapped, $3) where user_id = $1 and id = $2", [userId, cardId, index]));
 
 export const usersWithUnsentCards = (transaction: Transaction): Promise<string[]> =>
-  transaction(async (query) => (await query("select distinct user_id from cards where sent_at is null")).map((row) => row.user_id));
+  transaction(async (query) => (await query("select distinct user_id from cards where sent_at is null and not held")).map((row) => row.user_id));

@@ -1,5 +1,6 @@
 import { AttachmentBuilder, Client, Events, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import { createAgent } from "./agent.ts";
+import { createDecider } from "./decisions.ts";
 import { createButtonHandler, createStartHandler, type StartChoice } from "./buttons.ts";
 import { createOutbox, usersWithUnsentCards } from "./cards.ts";
 import { createChatStore, deleteOldData } from "./chat-store.ts";
@@ -10,6 +11,7 @@ import { createSendCard, parseControl, renderCard } from "./discord-cards.ts";
 import { createSignIn } from "./github/api.ts";
 import { createConnections } from "./github/connection.ts";
 import { createPoller } from "./github/poller.ts";
+import { createAlertTools, createTriage, releaseSummaries } from "./github/triage.ts";
 import { createGitHubTools } from "./github/tools.ts";
 import { createHandler } from "./handler.ts";
 import { createListener } from "./listen.ts";
@@ -17,6 +19,7 @@ import { createLanguageTools } from "./language-tools.ts";
 import { localize } from "./phrases.ts";
 import { createKeyedQueue } from "./queue.ts";
 import { createReminders, usersWithDueReminders } from "./reminders/reminders.ts";
+import { createReplyReader } from "./reminders/replies.ts";
 import { createReminderTools } from "./reminders/tools.ts";
 import { createSarvam, createSarvamChat } from "./sarvam.ts";
 import { createSettings } from "./settings.ts";
@@ -56,6 +59,7 @@ const asUser = createAsUser(db.transaction);
 const store = createChatStore(asUser);
 const settings = createSettings(asUser);
 const translator = createTranslator(sarvam);
+const decide = createDecider(sarvam);
 const languages = createLanguages(translator, settings, logError);
 const speak = createSpeaker(sarvam, (text, code) => translator.toScript(text, code, false));
 /** The user's language, for text that Ver's code writes. */
@@ -70,14 +74,14 @@ const connections = createConnections({
 });
 const github = createGitHubTools({ asUser, connections, outbox, exclusive });
 const reminders = createReminders(asUser);
-const tools = combineToolsets(github, createReminderTools(reminders, outbox), createVoiceTools(settings), createLanguageTools(settings, translator));
-const poller = createPoller({ asUser, transaction: db.transaction, connections, outbox, exclusive, invited, logError });
+const tools = combineToolsets(github, createReminderTools(reminders, outbox), createVoiceTools(settings), createLanguageTools(settings, translator), createAlertTools(settings));
+const poller = createPoller({ asUser, transaction: db.transaction, connections, outbox, exclusive, invited, logError, triage: createTriage(decide, settings, logError) });
 const tapButton = createButtonHandler({ asUser, invited, connections, github, reminders, store, settings, chat, dailyLimit, exclusive, logError });
 const tapStart = createStartHandler({ invited, store, connections, exclusive });
 const handle = createHandler({
   invited, logError, postCard: outbox.post,
   listen: createListener({ transcribe: createTranscriber(sarvam), store, dailyLimit }),
-  answer: createAgent({ chat, store, dailyLimit, tools, languages, logError }),
+  answer: createAgent({ chat, store, dailyLimit, tools, languages, readReply: createReplyReader(decide, reminders), logError }),
   async speak(userId, text, { spoken, readAloud }) {
     const { voiceReplies, language } = await settings.get(userId);
     return readAloud || voiceReplies === "always" || (spoken && voiceReplies === "when_spoken") ? speak(text, language ?? undefined) : undefined;
@@ -86,6 +90,7 @@ const handle = createHandler({
 
 async function checkGitHub() {
   await poller.run();
+  await releaseSummaries(db.transaction, asUser);
   for (const userId of await usersWithUnsentCards(db.transaction)) {
     if (invited.has(userId)) await outbox.flush(userId).catch((error) => logError("card", error));
   }

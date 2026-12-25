@@ -3,6 +3,7 @@ import { limitReached, type ChatStore, type Step } from "./chat-store.ts";
 import type { Languages } from "./translate.ts";
 import { REACTION_REMINDER, takeReaction } from "./reactions.ts";
 import type { Chat, ChatMessage } from "./sarvam.ts";
+import type { ReadReply } from "./reminders/replies.ts";
 import { READ_ALOUD } from "./voice-tools.ts";
 import { ResultWithControls, type ReplyControls, type Toolset } from "./tools.ts";
 
@@ -61,19 +62,26 @@ type Options = {
   store: ChatStore;
   dailyLimit: (userId: string) => number;
   tools?: Toolset;
+  /** Handles a message that only says a reminder is done, without the model. */
+  readReply?: ReadReply;
   languages?: Pick<Languages, "choose" | "fix">;
   logError?: (what: string, error: unknown) => void;
   clock?: () => Date;
 };
 
 /** Keeps a separate conversation for each user. The model never sees or chooses a user ID. */
-export function createAgent({ chat, store, dailyLimit, tools, languages, logError = () => {}, clock = () => new Date() }: Options) {
+export function createAgent({ chat, store, dailyLimit, tools, readReply, languages, logError = () => {}, clock = () => new Date() }: Options) {
   return async (userId: string, text: string, { spoken = false, heard }: AskOptions = {}): Promise<Answer> => {
     const limit = dailyLimit(userId);
     const history = await store.start(userId, limit);
     if (!history) return limitReached(limit);
     const chooseLanguage = async () => (await languages?.choose(userId, text, heard)) ?? ENGLISH;
     let [state, language] = await Promise.all([tools?.describe(userId) ?? "", chooseLanguage()]);
+    const quick = await readReply?.(userId, text, language).catch((error) => void logError("decision", error));
+    if (quick) {
+      await store.save(userId, text, quick.answer.text, quick.steps);
+      return quick.answer;
+    }
     const messages: ChatMessage[] = [
       { role: "system", content: `${INSTRUCTIONS}\n\nCurrent time in India: ${now(clock())}\n${state}` },
       ...history,

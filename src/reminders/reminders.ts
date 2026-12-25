@@ -17,13 +17,14 @@ export type Reminder = {
   dueAt: Date;
   nextAt: Date | null;
   sent: number;
+  sentAt: Date | null;
 };
 export type NewReminder = { text: string; at: Date; repeat: Repeat; followUp: FollowUp };
 
 const toReminder = (row: any): Reminder => ({
   id: String(row.id), text: row.text, firstAt: row.first_at, repeat: row.repeat,
   followUp: { minutes: row.follow_up_minutes, times: row.follow_ups },
-  dueAt: row.due_at, nextAt: row.next_at, sent: row.sent,
+  dueAt: row.due_at, nextAt: row.next_at, sent: row.sent, sentAt: row.sent_at,
 });
 
 const REPEAT_NAMES: Record<Repeat, string> = {
@@ -183,6 +184,17 @@ export function createReminders(asUser: AsUser, clock: () => Date = () => new Da
         return { text: reminder.text, ...(next && { next }) };
       }),
 
+    /** Undoes `finish` for the repeat that was due at `due`, and follows up again after the usual time. */
+    reopen: (userId: string, id: string, due: string) =>
+      asUser(userId, async (query): Promise<Date | undefined> => {
+        const [row] = await query("select * from reminders where user_id = $1 and id = $2 for update", [userId, id]);
+        const next = row && new Date(clock().getTime() + row.follow_up_minutes * 60_000);
+        // A later repeat that was already sent has replaced it.
+        if (!next || (row.done_at === null && (row.sent > 0 || row.due_at.toISOString() <= due))) return undefined;
+        await query("update reminders set done_at = null, due_at = $3, next_at = $4, sent = 1 where user_id = $1 and id = $2", [userId, id, due, next]);
+        return next;
+      }),
+
     snooze: (userId: string, id: string, due: string, minutes: number) =>
       asUser(userId, async (query): Promise<Date | undefined> => {
         const reminder = await lock(query, userId, id);
@@ -210,8 +222,8 @@ export function createReminders(asUser: AsUser, clock: () => Date = () => new Da
           const following = reminder.sent < reminder.followUp.times ? new Date(now.getTime() + reminder.followUp.minutes * 60_000) : undefined;
           const repeat = nextRepeat(reminder.firstAt, reminder.repeat, now);
           const next = repeat && (!following || following > repeat) ? repeat : following;
-          await query("update reminders set due_at = $3, next_at = $4, sent = $5 where user_id = $1 and id = $2",
-            [userId, reminder.id, reminder.dueAt, next ?? null, reminder.sent + 1]);
+          await query("update reminders set due_at = $3, next_at = $4, sent = $5, sent_at = $6 where user_id = $1 and id = $2",
+            [userId, reminder.id, reminder.dueAt, next ?? null, reminder.sent + 1, now]);
         }
       }),
   };
