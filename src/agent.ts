@@ -2,6 +2,7 @@ import { describeLanguage, ENGLISH, isLatin } from "./languages.ts";
 import { limitReached, type ChatStore, type Step } from "./chat-store.ts";
 import type { Languages } from "./translate.ts";
 import { REACTION_REMINDER, takeReaction } from "./reactions.ts";
+import type { ReadClaim } from "./claims.ts";
 import type { Chat, ChatMessage } from "./sarvam.ts";
 import type { ReadReply } from "./reminders/replies.ts";
 import { READ_ALOUD } from "./voice-tools.ts";
@@ -48,8 +49,6 @@ Then say in one or two sentences what the document is and what you'll remind the
 const DO_AS_ASKED = `The user just sent a document with a message. Do only what the message asks, using what Ver read.
 Call create_reminder only if the message asks for reminders, with the to-do's remind_at, its reminder_kind, and its reminder_text put into the language of your reply. Otherwise set nothing, and offer reminders if there is something to do.`;
 
-// A reply that sounds like something was set or changed, in English or Hinglish.
-const CLAIMS_ACTION = /\b(set|done|added|created|deleted|removed|cancell?ed|muted|unmuted|stopped|watching|moved|changed|updated|remind(er)?|nudge|alert|ho gay[ai]|kar diy[ai]|kar dung[ai]|laga diya|hata diya)\b/i;
 const NOTHING_RAN = `Check your draft reply. No tool ran for this message, so nothing was set, changed or looked up.
 If the user asked for something a tool does, call that tool now. Otherwise send your draft again, without claiming that anything was done.`;
 
@@ -72,13 +71,15 @@ type Options = {
   tools?: Toolset;
   /** Handles a message that only says a reminder is done, without the model. */
   readReply?: ReadReply;
+  /** Spots a reply that says something was done. It is only asked when no tool ran. */
+  readClaim?: ReadClaim;
   languages?: Pick<Languages, "choose" | "fix">;
   logError?: (what: string, error: unknown) => void;
   clock?: () => Date;
 };
 
 /** Keeps a separate conversation for each user. The model never sees or chooses a user ID. */
-export function createAgent({ chat, store, dailyLimit, tools, readReply, languages, logError = () => {}, clock = () => new Date() }: Options) {
+export function createAgent({ chat, store, dailyLimit, tools, readReply, readClaim, languages, logError = () => {}, clock = () => new Date() }: Options) {
   return async (userId: string, words: string, { spoken = false, heard, document }: AskOptions = {}): Promise<Answer> => {
     const limit = dailyLimit(userId);
     const history = await store.start(userId, limit);
@@ -111,6 +112,11 @@ export function createAgent({ chat, store, dailyLimit, tools, readReply, languag
       ? { text: reply, ...(controls && { controls }), ...(reaction && { reaction }), ...(readAloud && { readAloud }) } : reply;
   };
 
+  /** When it can't tell, it says yes: checking a reply once more does no harm. */
+  async function claims(text: string) {
+    return (await readClaim?.(text).catch((error) => (logError("decision", error), true))) ?? false;
+  }
+
   async function think(userId: string, messages: ChatMessage[], remind: () => string, afterTool: (name: string) => Promise<void>): Promise<{ reply: string; steps: Step[]; controls?: ReplyControls | undefined }> {
     const signal = AbortSignal.timeout(TIME_LIMIT_MS);
     const last = (): ChatMessage => ({ role: "system", content: remind() });
@@ -124,7 +130,7 @@ export function createAgent({ chat, store, dailyLimit, tools, readReply, languag
         ? tools.definitions.filter((tool) => tool.function.name !== READ_ALOUD) : tools.definitions;
       const { text, toolCalls } = await chat([...messages, last()], { tools: definitions, signal });
       if (!toolCalls.length) {
-        if (steps.length || checked || !CLAIMS_ACTION.test(text)) return { reply: text, steps, controls };
+        if (steps.length || checked || !(await claims(text))) return { reply: text, steps, controls };
         checked = true;
         messages.push({ role: "assistant", content: text }, { role: "system", content: NOTHING_RAN });
         continue;

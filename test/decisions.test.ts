@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createAgent } from "../src/agent.ts";
 import { createButtonHandler } from "../src/buttons.ts";
 import { createChatStore } from "../src/chat-store.ts";
+import { createClaimReader } from "../src/claims.ts";
 import { createDecider, type Decide } from "../src/decisions.ts";
 import { createAlertTools, createTriage, releaseSummaries } from "../src/github/triage.ts";
 import { createReplyReader } from "../src/reminders/replies.ts";
@@ -10,7 +11,7 @@ import { createReminders } from "../src/reminders/reminders.ts";
 import { SarvamError } from "../src/sarvam.ts";
 import { createSettings } from "../src/settings.ts";
 import { parseIndiaTime } from "../src/time.ts";
-import { ALICE, setupGitHub } from "./support.ts";
+import { ALICE, openTestDatabase, setupGitHub } from "./support.ts";
 
 const REPO = "alice/my-app";
 const question = { ask: "Is it done?", yes: "Finished", no: "Not finished" };
@@ -152,4 +153,28 @@ test("finishing a repeating reminder keeps the next one, and undo only works unt
   later(25);
   await reminders.sendDue(ALICE);
   assert.equal(await reminders.reopen(ALICE, id, dueAt.toISOString()), undefined);
+});
+
+test("spots a reply that claims something was done, in any language", async () => {
+  const asked: object[] = [];
+  const reader = (action: number, lookup = 0) => createClaimReader((async (state: object) => (asked.push(state), { action, lookup })) as Decide);
+  assert.equal(await reader(0)("Reminder set for 9!"), true);
+  assert.equal(await reader(0)("Kal yaad ho gaya"), true);
+  assert.deepEqual(asked, []);
+  assert.equal(await reader(0.9)("மாற்றிவிட்டேன்."), true);
+  assert.equal(await reader(0.1, 0.9)("आपके पास 2 PR हैं।"), true);
+  assert.equal(await reader(0.1, 0.3)("வணக்கம்!"), false);
+  assert.equal(asked.length, 3);
+});
+
+test("a claim that can't be checked goes back to the model once", async () => {
+  const { asUser } = await openTestDatabase();
+  let calls = 0;
+  const answer = createAgent({
+    store: createChatStore(asUser), dailyLimit: () => 9,
+    tools: { definitions: [], describe: async () => "", run: async () => ({}) },
+    chat: async () => ({ text: `draft ${++calls}`, toolCalls: [] }),
+    readClaim: async () => { throw new Error("down"); },
+  });
+  assert.equal(await answer(ALICE, "hi"), "draft 2");
 });
