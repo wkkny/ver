@@ -59,6 +59,7 @@ Both use the same agent and data.
 | [10](10-languages.md) | Languages | Built |
 | [11](11-decisions.md) | Urgent alerts and finished reminders | Built |
 | [12](12-documents.md) | Reminders from photos and PDFs | Built |
+| [13](13-backup-model.md) | A second model when the first one fails | Built |
 
 ## Decisions
 

@@ -42,16 +42,42 @@ export function createSarvam(apiKey: string, fetchFn: typeof fetch = fetch): Sar
   };
 }
 
-export function createSarvamChat(request: SarvamRequest, timeoutMs = 45_000): Chat {
+type ChatOptions = { model?: string; effort?: string | undefined; timeoutMs?: number };
+
+/** Chats with one model. Every model that Sarvam hosts takes the same request. */
+export function createSarvamChat(request: SarvamRequest, { model = "sarvam-105b", effort, timeoutMs = 25_000 }: ChatOptions = {}): Chat {
   return async (messages, { tools, signal } = {}) => {
     // The model thinks before it answers, and that counts towards max_tokens. Too low a limit gives empty replies.
     const body = await request("/v2/chat/completions",
-      { model: "sarvam-105b", messages, max_tokens: 6000, temperature: 0.4, ...(tools?.length && { tools }) }, { timeoutMs, signal });
+      { model, messages, max_tokens: 6000, temperature: 0.4, ...(effort && { reasoning_effort: effort }), ...(tools?.length && { tools }) }, { timeoutMs, signal });
     const message = body?.choices?.[0]?.message;
     // Without tools to call, the model sometimes writes a tool call into its reply.
     const text = (message?.content ?? "").replace(/<\|tool_calls?_[\s\S]*$/, "").trim();
     const toolCalls = message?.tool_calls ?? [];
     if (!text && !toolCalls.length) throw new SarvamError("Empty reply");
     return { text, toolCalls };
+  };
+}
+
+// A wrong key or no credits left. Every model would refuse.
+const ACCOUNT_PROBLEMS = [401, 402, 403];
+const REST_MS = 60_000;
+
+/** Asks the backup model when the main one fails. After an outage, the main model gets a minute's rest, so nobody waits for it again. */
+export function createChatWithBackup(main: Chat, backup: Chat, logError: (what: string, error: unknown) => void, now: () => number = Date.now): Chat {
+  let restingUntil = 0;
+  return async (messages, options) => {
+    if (now() < restingUntil) return backup(messages, options);
+    try {
+      return await main(messages, options);
+    } catch (error) {
+      const status = error instanceof SarvamError ? error.status : undefined;
+      if (options?.signal?.aborted || (status && ACCOUNT_PROBLEMS.includes(status))) throw error;
+      logError("backup model", error);
+      // An empty reply or a refused request is about this message, not an outage.
+      const outage = error instanceof SarvamError && (status ? status === 429 || status >= 500 : error.message !== "Empty reply");
+      if (outage) restingUntil = now() + REST_MS;
+      return backup(messages, options);
+    }
   };
 }
