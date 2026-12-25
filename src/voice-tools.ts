@@ -11,7 +11,7 @@ export function createVoiceTools(settings: SettingsStore): Toolset {
     definitions: [
       defineTool(READ_ALOUD, 'Also send your reply as audio. Use it when the user wants to hear something, such as "read it to me", "say it" or "bol ke sunao".'),
       defineTool("set_voice_replies", "Change when replies also come as audio from now on. Only when the user asks for a lasting change.", {
-        when: { type: "string", enum: VOICE_REPLIES, description: "when_spoken: after voice messages, the default. always: after every message. never: only when asked." },
+        when: { type: "string", enum: VOICE_REPLIES, description: "never: only when asked, the default. when_spoken: after voice messages. always: after every message." },
       }, ["when"]),
     ],
     async run(userId, name, { when }) {

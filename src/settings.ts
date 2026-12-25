@@ -1,6 +1,6 @@
 import type { AsUser } from "./db.ts";
 
-/** When Ver sends its reply as audio too. "when_spoken" means after a voice message. */
+/** When Ver sends its reply as audio too. "never" means only when asked, and "when_spoken" means after a voice message. */
 export const VOICE_REPLIES = ["when_spoken", "always", "never"] as const;
 /** "important_first" holds back GitHub alerts that can wait, and sends them later as one summary. */
 export const ALERT_STYLES = ["important_first", "everything"] as const;
@@ -13,7 +13,7 @@ export type Settings = {
   alertStyle: (typeof ALERT_STYLES)[number];
 };
 
-const DEFAULTS: Settings = { voiceReplies: "when_spoken", language: null, languageFixed: false, alertStyle: "important_first" };
+const DEFAULTS: Settings = { voiceReplies: "never", language: null, languageFixed: false, alertStyle: "important_first" };
 
 export type SettingsStore = ReturnType<typeof createSettings>;
 

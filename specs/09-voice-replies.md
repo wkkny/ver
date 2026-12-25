@@ -2,18 +2,17 @@
 
 Status: built. Depends on [08](08-voice-messages.md).
 
-If you talked to Ver because your hands were busy, reading the answer doesn't help.
+Replies are text. When your hands or eyes are busy, ask Ver to say one, or all of them.
 
 ## Behaviour
 
 > **You:** 🎤 "kal subah nau baje bill bharne ka reminder laga do"
 > **Ver:** कल सुबह 9:00 बजे का reminder सेट कर दिया है।
-> 🔊 0:03, the same words as a Discord voice message
 
 > **You:** read it to me
 > **Ver:** The last answer again, as text and as a voice message
 
-> **You:** stop sending me audio · always reply with voice
+> **You:** always reply with voice · reply with voice when I talk to you · stop sending me audio
 
 ## Sarvam
 
@@ -24,8 +23,8 @@ If you talked to Ver because your hands were busy, reading the answer doesn't he
 
 ## Rules
 
-- **S1.** Ver replies with audio when the user spoke, or asked to hear something.
-- **S2.** The user can change this in words: after voice messages (the default), always, or only when asked.
+- **S1.** Ver replies with text only, unless the user asks to hear something. A voice message gets a text reply too.
+- **S2.** The user can change this in words: only when asked (the default), after voice messages, or always.
 - **S3.** The text is always sent too, and first, so nobody waits for the audio.
 - **S4.** Links, code, symbols and emojis are not read out.
 - **S5.** Very long replies are read up to about 2,400 characters, ending at a full sentence.
@@ -35,12 +34,12 @@ If you talked to Ver because your hands were busy, reading the answer doesn't he
 
 | Problem | What the user sees |
 |---|---|
-| Bulbul fails after a voice message | Only the text |
+| Bulbul fails and the user didn't ask for this audio | Only the text |
 | Bulbul fails when the user asked to hear it | "I couldn't turn that into audio this time, so here it is only as text." |
 
 ## Done when
 
-- [ ] A voice message gets a text reply and a voice message that plays in Discord on a phone.
-- [ ] "Read it to me" and "bol ke sunao" both work.
-- [ ] After "stop sending me audio", voice messages get only text.
+- [ ] A voice message gets only a text reply.
+- [ ] "Read it to me" and "bol ke sunao" send a voice message that plays in Discord on a phone.
+- [ ] After "always reply with voice", every reply has audio, until "stop sending me audio".
 - [ ] A reply in each of the 11 languages is understandable.
