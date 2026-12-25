@@ -9,7 +9,7 @@ import { createChatStore, deleteOldData } from "./chat-store.ts";
 import { loadInvited, required } from "./config.ts";
 import { createVault } from "./crypto.ts";
 import { connect, createAsUser, migrate } from "./db.ts";
-import { createSendCard, parseControl, renderCard } from "./discord-cards.ts";
+import { createEditCard, createSendCard, parseControl, renderCard } from "./discord-cards.ts";
 import { createSignIn } from "./github/api.ts";
 import { createConnections } from "./github/connection.ts";
 import { createPoller } from "./github/poller.ts";
@@ -22,6 +22,7 @@ import { localize } from "./phrases.ts";
 import { createKeyedQueue } from "./queue.ts";
 import { createReminders, usersWithDueReminders } from "./reminders/reminders.ts";
 import { createReplyReader } from "./reminders/replies.ts";
+import { createTidy } from "./reminders/tidy.ts";
 import { createReminderTools } from "./reminders/tools.ts";
 import { createChatWithBackup, createSarvam, createSarvamChat } from "./sarvam.ts";
 import { createSettings } from "./settings.ts";
@@ -67,6 +68,7 @@ const speak = createSpeaker(sarvam, (text, code) => translator.toScript(text, co
 /** The user's language, for text that Ver's code writes. */
 const languageOf = (userId: string) => settings.get(userId).then(({ language }) => language, () => null);
 const outbox = createOutbox(asUser, createSendCard(client, logError, languageOf));
+const tidy = createTidy(asUser, createEditCard(client, languageOf), logError);
 const exclusive = createKeyedQueue();
 const connections = createConnections({
   asUser, outbox, logError,
@@ -102,7 +104,7 @@ async function checkGitHub() {
 async function checkReminders() {
   for (const userId of await usersWithDueReminders(db.transaction)) {
     if (!invited.has(userId)) continue;
-    await reminders.sendDue(userId).then(() => outbox.flush(userId)).catch((error) => logError("reminder", error));
+    await reminders.sendDue(userId).then(() => outbox.flush(userId)).then(() => tidy(userId)).catch((error) => logError("reminder", error));
   }
 }
 
@@ -145,7 +147,7 @@ client.on(Events.MessageCreate, (message) => {
       const timer = setInterval(show, 8_000);
       return () => clearInterval(timer);
     },
-  }).catch((error) => logError("message", error));
+  }).then(() => (invited.has(message.author.id) ? tidy(message.author.id) : undefined)).catch((error) => logError("message", error));
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
@@ -165,6 +167,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       update: async (card, used, result) => void (await interaction.editReply(renderCard(control!.cardId, card, used, result, await languageOf(interaction.user.id)))),
       reply,
     });
+    if (invited.has(interaction.user.id)) await tidy(interaction.user.id);
   } catch (error) {
     logError("button", error);
   }

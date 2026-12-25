@@ -132,7 +132,7 @@ export async function setupGitHub(signIn: Partial<SignIn> = {}, triage?: Triage)
   const github = new FakeGitHub();
   github.access.set("alice", ["alice/my-app"]).set("bob", ["alice/my-app"]);
   const sent: { userId: string; id: string; card: Card }[] = [];
-  const outbox = createOutbox(asUser, async (userId, id, card) => (sent.push({ userId, id, card }), "sent"));
+  const outbox = createOutbox(asUser, async (userId, id, card) => (sent.push({ userId, id, card }), { messageId: `m${id}` }));
   const vault = createVault(randomBytes(32).toString("base64"));
   const errors: unknown[] = [];
   const logError = (_: string, error: unknown) => void errors.push(error);

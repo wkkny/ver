@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAgent } from "../src/agent.ts";
 import { createButtonHandler, createStartHandler } from "../src/buttons.ts";
-import { optionIndex, type Card } from "../src/cards.ts";
+import { optionIndex, withoutControls, type Card } from "../src/cards.ts";
 import { createChatStore } from "../src/chat-store.ts";
 import { parseControl, renderCard } from "../src/discord-cards.ts";
 import { ResultWithControls } from "../src/tools.ts";
@@ -26,14 +26,31 @@ test("draws text with buttons and a menu, and IDs lead back to the control", () 
   assert.equal(parseControl("menu:7:0", ["x"]), undefined);
 });
 
-test("a list loses picked options, and a menu of alternatives closes on the picked one", () => {
+test("a list loses picked options, and a menu of alternatives goes away after one pick", () => {
   const menuOf = (message: any) => message.components[1]?.components[0];
   const list = render("7", card(), [optionIndex(0, 0)], "Stopped.");
   assert.equal(list.content, "Hello\n\n**Stopped.**");
   assert.deepEqual(menuOf(list).options.map((option: any) => option.label), ["two"]);
   assert.equal(menuOf(render("7", card(), [optionIndex(0, 0), optionIndex(0, 1)])), undefined);
-  const closed = menuOf(render("7", card({ menus: [{ ...card().menus![0]!, once: true }] }), [optionIndex(0, 1)]));
-  assert.deepEqual([closed.disabled, closed.placeholder], [true, "two"]);
+  assert.equal(menuOf(render("7", card({ menus: [{ ...card().menus![0]!, once: true }] }), [optionIndex(0, 1)])), undefined);
+});
+
+test("used buttons go away, links stay, and one tap clears a card with a single choice", () => {
+  const labels = (message: any) => message.components.flatMap((row: any) => row.components.map((item: any) => item.label ?? item.placeholder));
+  assert.deepEqual(labels(render("7", card())), ["Open", "Unmute", "Pick"]);
+  assert.deepEqual(labels(render("7", card(), [1])), ["Open", "Pick"]);
+  assert.deepEqual(labels(render("7", card({ pickOne: true }), [1])), ["Open"]);
+  assert.deepEqual(labels(render("7", withoutControls(card()), [], "Done! 🎉")), ["Open"]);
+  assert.deepEqual(render("7", card({ buttons: [], menus: [] })).components, []); // Discord keeps old buttons unless it gets an empty list.
+});
+
+test("a reminder picked in one list also leaves the other", () => {
+  const both = card({ buttons: [], menus: [
+    { placeholder: "Done", options: ["1", "2"].map((id) => ({ label: id, action: { type: "reminder_done", id, due: "x" } })) },
+    { placeholder: "Delete", options: ["1", "2"].map((id) => ({ label: id, action: { type: "reminder_delete", id } })) },
+  ] });
+  const left = render("7", both, [optionIndex(0, 0)]).components.map((row: any) => row.components[0].options.map((option: any) => option.label));
+  assert.deepEqual(left, [["2"], ["2"]]);
 });
 
 test("stays within Discord's limits", () => {
