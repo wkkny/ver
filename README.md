@@ -8,7 +8,7 @@ Built with [Sarvam](https://www.sarvam.ai) for the Sarvam hackathon, December 25
 
 ## Status
 
-Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian languages. Type, or send a voice message and hear the reply. Ask for a reminder, and Ver follows up until it's done, or until you say "ho gaya". Send a photo or PDF of a bill or notice, and Ver sets reminders from the dates in it. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you at once when something needs you, sums up the rest later, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
+Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian languages. Type or send a voice message, and ask to hear any reply. Ask for a reminder, and Ver follows up until it's done, or until you say "ho gaya". Send a photo or PDF of a bill or notice, and Ver sets reminders from the dates in it. Connect GitHub, and Ver watches the PRs and issues you ask it to, alerts you at once when something needs you, sums up the rest later, and explains failed checks. Features are described in [`specs/`](specs/00-overview.md) before we build them.
 
 ## Sarvam products Ver uses
 
@@ -16,7 +16,7 @@ Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian la
 |---|---|---|
 | Sarvam 105B | Understands messages, calls Ver's tools, writes replies and explains failed checks | [`src/sarvam.ts`](src/sarvam.ts), [`src/agent.ts`](src/agent.ts) |
 | Saaras v4 (speech to text) | Understands voice messages and audio files, in any language it supports. Up to 30 seconds at once, longer ones as a batch job | [`src/speech-to-text.ts`](src/speech-to-text.ts) |
-| Bulbul v4 Flash (text to speech) | Replies with a voice message when you spoke, or say "read it to me", in 11 languages | [`src/text-to-speech.ts`](src/text-to-speech.ts) |
+| Bulbul v4 Flash (text to speech) | Reads a reply aloud as a voice message when you say "read it to me", in 11 languages. It can also do that for every reply | [`src/text-to-speech.ts`](src/text-to-speech.ts) |
 | Language identification | Tells which language and script you write in, so Ver answers in the same one | [`src/translate.ts`](src/translate.ts) |
 | Mayura | Rewrites a reply that came out in the wrong language | [`src/translate.ts`](src/translate.ts) |
 | Sarvam Translate | Writes drafts in any of India's 22 scheduled languages, such as a message to your landlord | [`src/language-tools.ts`](src/language-tools.ts) |

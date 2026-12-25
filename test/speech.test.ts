@@ -129,7 +129,7 @@ test("a user can change when replies are spoken, and only their own", async () =
   const tools = createVoiceTools(settings);
   for (const id of [ALICE, BOB]) await createChatStore(asUser).ensureUser(id);
   assert.match(((await tools.run(ALICE, "set_voice_replies", { when: "loudly" })) as any).problem, /Use one of/);
-  await tools.run(ALICE, "set_voice_replies", { when: "never" });
-  assert.deepEqual([(await settings.get(ALICE)).voiceReplies, (await settings.get(BOB)).voiceReplies], ["never", "when_spoken"]);
-  assert.match(await tools.describe(ALICE), /only when asked/);
+  await tools.run(ALICE, "set_voice_replies", { when: "always" });
+  assert.deepEqual([(await settings.get(ALICE)).voiceReplies, (await settings.get(BOB)).voiceReplies], ["always", "never"]);
+  assert.match(await tools.describe(BOB), /only when asked/);
 });
