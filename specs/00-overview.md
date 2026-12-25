@@ -14,7 +14,7 @@ Hackathon track: Stop Procrastinating, "Build an agent that gets everyday tasks 
 
 | Discord bot | Mac app |
 |---|---|
-| Text | Voice: hold a key and talk, hear the reply |
+| Text and voice messages | Voice: hold a key and talk, hear the reply |
 | Chat, alerts, briefings, reminders, approvals | Quick requests and spoken briefings |
 
 Both use the same agent and data.
@@ -41,7 +41,7 @@ Both use the same agent and data.
 
 **Extras:** Hacker News digest. Stretch goal: fix a failed check and open a draft PR.
 
-**Not building:** merging PRs, deleting code or email, phone calls, controlling other apps, voice in Discord, switching physical devices on or off.
+**Not building:** merging PRs, deleting code or email, phone calls, controlling other apps, Discord voice calls, switching physical devices on or off.
 
 ## Specs
 
@@ -54,6 +54,7 @@ Both use the same agent and data.
 | 05 | Gmail rundown | To write |
 | 06 | Prepared work, approvals, standing permissions | To write |
 | 07 | Mac app | To write |
+| [08](08-voice-messages.md) | Understanding voice messages | Built |
 
 ## Decisions
 

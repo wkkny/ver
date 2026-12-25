@@ -2,24 +2,26 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Answer } from "../src/agent.ts";
 import { createHandler, REPLIES, type Incoming } from "../src/handler.ts";
+import type { Listen } from "../src/listen.ts";
 
 const ALICE = "111111111111111111";
 const BOB = "222222222222222222";
 const STRANGER = "333333333333333333";
 let nextId = 0;
 
-function setup(answer: (userId: string, text: string) => Promise<Answer> = async (_, text) => `re: ${text}`) {
+function setup(answer: (userId: string, text: string) => Promise<Answer> = async (_, text) => `re: ${text}`, listen: Listen = async () => ({ text: "call *mom*" })) {
   const sent: string[] = [];
   const asked: string[] = [];
   const handle = createHandler({
     invited: new Set([ALICE, BOB]),
+    listen,
     answer: (userId, text) => (asked.push(text), answer(userId, text)),
     postCard: async (_, card) => void sent.push(`card: ${card.text}`),
     logError: () => {},
   });
   const send = (text: string, extra: Partial<Incoming> = {}) =>
     handle({
-      id: String(nextId++), userId: ALICE, isBot: false, isDM: true, isVoice: false, hasAttachment: false, text,
+      id: String(nextId++), userId: ALICE, isBot: false, isDM: true, hasAttachment: false, text,
       reply: async (reply) => void sent.push(reply),
       react: async (emoji) => void sent.push(`react: ${emoji}`),
       typing: () => () => {},
@@ -78,12 +80,29 @@ test("explains a failure and keeps working", async () => {
   assert.deepEqual(sent, [REPLIES.unavailable, "back"]);
 });
 
-test("says it can't use voice messages or attachments", async () => {
+test("says it can't use other attachments", async () => {
   const { send, sent, asked } = setup();
-  await send("", { isVoice: true, hasAttachment: true });
   await send("", { hasAttachment: true });
-  assert.deepEqual(sent, [REPLIES.voice, REPLIES.attachment]);
+  assert.deepEqual(sent, [REPLIES.attachment]);
   assert.deepEqual(asked, []);
+});
+
+const audio = { url: "https://cdn.discordapp.com/voice.ogg", type: "audio/ogg", bytes: 10, seconds: 3 };
+
+test("shows what it heard in a voice message, then answers it", async () => {
+  const { send, sent, asked } = setup();
+  await send("", { audio, hasAttachment: true });
+  await send("from my walk:", { audio, hasAttachment: true });
+  assert.deepEqual(asked, ["call *mom*", "from my walk:\n\ncall *mom*"]);
+  assert.deepEqual(sent.slice(0, 2), ["-# 🎙️ call \\*mom\\*", "re: call *mom*"]);
+});
+
+test("says so when it can't listen, without asking the agent", async () => {
+  const failing = setup(undefined, async () => { throw new Error("down"); });
+  await failing.send("", { audio });
+  const silent = setup(undefined, async () => ({ problem: "nothing" }));
+  await silent.send("", { audio });
+  assert.deepEqual([failing.sent, silent.sent, failing.asked, silent.asked], [[REPLIES.notHeard], ["nothing"], [], []]);
 });
 
 test("a long reply with controls keeps them on its last message", async () => {

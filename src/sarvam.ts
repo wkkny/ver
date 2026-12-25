@@ -8,28 +8,45 @@ export type ChatMessage =
 export type ChatReply = { text: string; toolCalls: ToolCall[] };
 export type Chat = (messages: ChatMessage[], options?: { tools?: ToolDefinition[]; signal?: AbortSignal }) => Promise<ChatReply>;
 
-// The model thinks before it answers, and that counts towards max_tokens. Too low a limit gives empty replies.
-const URL = "https://api.sarvam.ai/v2/chat/completions";
+/** Holds the HTTP status at most. Never the key, what was sent, or what came back. */
+export class SarvamError extends Error {
+  status: number | undefined;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
-export class SarvamError extends Error {}
+export type SarvamRequest = (path: string, body?: object | FormData, options?: { timeoutMs?: number; signal?: AbortSignal | undefined }) => Promise<any>;
 
-export function createSarvamChat(apiKey: string, fetchFn: typeof fetch = fetch, timeoutMs = 45_000): Chat {
-  return async (messages, { tools, signal } = {}) => {
-    let response: Response;
-    let body: any;
+/** Calls any Sarvam endpoint and returns its JSON. Without a body, it's a GET. */
+export function createSarvam(apiKey: string, fetchFn: typeof fetch = fetch): SarvamRequest {
+  return async (path, body, { timeoutMs = 30_000, signal } = {}) => {
     const timeout = AbortSignal.timeout(timeoutMs);
+    const isForm = body instanceof FormData;
+    let response: Response;
+    let result: any;
     try {
-      response = await fetchFn(URL, {
-        method: "POST",
-        headers: { "api-subscription-key": apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: "sarvam-105b", messages, max_tokens: 6000, temperature: 0.4, ...(tools?.length && { tools }) }),
+      response = await fetchFn(`https://api.sarvam.ai${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { "api-subscription-key": apiKey, ...(body && !isForm && { "Content-Type": "application/json" }) },
+        ...(body && { body: isForm ? body : JSON.stringify(body) }),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
-      body = await response.json().catch(() => undefined);
+      result = await response.json().catch(() => undefined);
     } catch (error) {
       throw new SarvamError(`Request failed: ${error instanceof Error ? error.name : "unknown"}`);
     }
-    if (!response.ok) throw new SarvamError(`HTTP ${response.status}`);
+    if (!response.ok) throw new SarvamError(`HTTP ${response.status}`, response.status);
+    return result;
+  };
+}
+
+export function createSarvamChat(request: SarvamRequest, timeoutMs = 45_000): Chat {
+  return async (messages, { tools, signal } = {}) => {
+    // The model thinks before it answers, and that counts towards max_tokens. Too low a limit gives empty replies.
+    const body = await request("/v2/chat/completions",
+      { model: "sarvam-105b", messages, max_tokens: 6000, temperature: 0.4, ...(tools?.length && { tools }) }, { timeoutMs, signal });
     const message = body?.choices?.[0]?.message;
     const text = message?.content?.trim() ?? "";
     const toolCalls = message?.tool_calls ?? [];

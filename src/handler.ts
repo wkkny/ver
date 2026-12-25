@@ -1,14 +1,16 @@
-import type { Answer } from "./agent.ts";
+import type { Answer, AskOptions } from "./agent.ts";
 import type { Card } from "./cards.ts";
+import type { Audio, Listen } from "./listen.ts";
 import { createKeyedQueue } from "./queue.ts";
-import { splitMessage, toDiscordMarkdown } from "./text.ts";
+import { escapeMarkdown, splitMessage, toDiscordMarkdown } from "./text.ts";
 
 export type Incoming = {
   id: string;
   userId: string;
   isBot: boolean;
   isDM: boolean;
-  isVoice: boolean;
+  /** A voice message, or an audio file. */
+  audio?: Audio | undefined;
   hasAttachment: boolean;
   text: string;
   reply: (text: string) => Promise<void>;
@@ -19,7 +21,8 @@ export type Incoming = {
 
 type Options = {
   invited: ReadonlySet<string>;
-  answer: (userId: string, text: string) => Promise<Answer>;
+  listen: Listen;
+  answer: (userId: string, text: string, options?: AskOptions) => Promise<Answer>;
   /** Sends a reply that has buttons or menus. */
   postCard: (userId: string, card: Card) => Promise<void>;
   logError: (what: string, error: unknown) => void;
@@ -27,12 +30,17 @@ type Options = {
 
 export const REPLIES = {
   notInvited: "Hi! Ver is invite-only for now, so I can't help yet.",
-  voice: "I can only read text here. Voice is coming in the Mac app.",
-  attachment: "I can only read text for now. Could you type it out?",
+  notHeard: "I couldn't listen to that. Try again in a minute, or type it out?",
+  attachment: "I can only use text and audio for now. Could you type it out, or send a voice message?",
   unavailable: "I can't think right now. Try again in a minute?",
 };
 
-export function createHandler({ invited, answer, postCard, logError }: Options) {
+const HEARD_LIMIT = 400;
+
+/** Shows what Ver heard, in small text, so a mistake is easy to spot. */
+const heardLine = (text: string) => `-# 🎙️ ${escapeMarkdown(text.length > HEARD_LIMIT ? `${text.slice(0, HEARD_LIMIT)}…` : text)}`;
+
+export function createHandler({ invited, listen, answer, postCard, logError }: Options) {
   const enqueue = createKeyedQueue();
   const turnedAway = new Set<string>();
   const seen = new Set<string>();
@@ -49,13 +57,22 @@ export function createHandler({ invited, answer, postCard, logError }: Options) 
     }
 
     await enqueue(message.userId, async () => {
-      if (message.isVoice) return message.reply(REPLIES.voice);
-      if (!message.text.trim()) return message.hasAttachment ? message.reply(REPLIES.attachment) : undefined;
+      if (!message.audio && !message.text.trim()) return message.hasAttachment ? message.reply(REPLIES.attachment) : undefined;
 
       const stopTyping = message.typing();
       let reply: Answer;
       try {
-        reply = await answer(message.userId, message.text);
+        let { text } = message;
+        if (message.audio) {
+          const heard = await listen(message.userId, message.audio).catch((error) => {
+            logError("listen", error);
+            return { problem: REPLIES.notHeard };
+          });
+          if ("problem" in heard) return await message.reply(heard.problem);
+          await message.reply(heardLine(heard.text));
+          text = [text.trim(), heard.text].filter(Boolean).join("\n\n");
+        }
+        reply = await answer(message.userId, text, { spoken: Boolean(message.audio) });
       } catch (error) {
         logError("answer", error);
         reply = REPLIES.unavailable;

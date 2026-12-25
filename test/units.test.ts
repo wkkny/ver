@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadInvited, required } from "../src/config.ts";
-import { createSarvamChat, SarvamError } from "../src/sarvam.ts";
+import { createSarvam, createSarvamChat, SarvamError } from "../src/sarvam.ts";
 import { splitMessage, toDiscordMarkdown } from "../src/text.ts";
 
 test("splits a 5,000-character reply without losing or breaking words", () => {
@@ -44,7 +44,7 @@ test("rewrites Markdown that Discord can't show, and leaves code alone", () => {
 test("Sarvam errors never include the key or response text", async () => {
   const reply = (body: string, status: number) => (async () => new Response(body, { status })) as typeof fetch;
   for (const fake of [reply("private", 402), reply("not json", 200), reply('{"choices":[]}', 200)]) {
-    await assert.rejects(createSarvamChat("secret-key", fake)([]), (error: Error) =>
+    await assert.rejects(createSarvamChat(createSarvam("secret-key", fake))([]), (error: Error) =>
       error instanceof SarvamError && !/secret-key|private|not json/.test(error.message));
   }
 });

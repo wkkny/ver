@@ -1,5 +1,5 @@
 import { claimControl, releaseControl, type Card, type Outbox } from "./cards.ts";
-import type { ChatStore } from "./chat-store.ts";
+import { limitReached, type ChatStore } from "./chat-store.ts";
 import type { AsUser } from "./db.ts";
 import type { Connections } from "./github/connection.ts";
 import { explainFailure, loadEvidence, NO_LOG } from "./github/explain.ts";
@@ -84,7 +84,7 @@ export function createButtonHandler({ asUser, invited, connections, github, remi
           await update(card, used);
           const limit = dailyLimit(userId);
           const history = await store.start(userId, limit);
-          if (!history) return await reply(`You've used all ${limit} of today's messages. The count resets at midnight, India time.`);
+          if (!history) return await reply(limitReached(limit));
           const evidence = await exclusive(userId, async () => {
             const connection = await connections.get(userId);
             return connection && loadEvidence(connection.github, action.repo, action.number, action.checks);
