@@ -42,12 +42,12 @@ export const GITHUB_TOOLS: ToolDefinition[] = [
   }, ["number"]),
   define("draft_issue", "Write a new GitHub issue. The user gets a card with it and creates it with one tap. Only use facts the user gave. If they named no repo, still call it without one: the result says whether to ask.", {
     repo,
-    title: { type: "string", description: "Short and specific, in English unless the user wants another language" },
-    body: { type: "string", description: "The issue in Markdown, in English unless the user wants another language. Say what is wrong or wanted. Don't invent steps, versions or causes." },
+    title: { type: "string", description: "Short and specific. Translate it to English, even if the user wrote in another language, unless they ask for another one." },
+    body: { type: "string", description: "The issue in Markdown, in English like the title. Say only what the user said is wrong or wanted, in one or two sentences if that is all they said. Never add effects, steps, versions or causes they didn't mention." },
     replaces: { type: "string", description: "When changing an issue draft, the draft ID it replaces" },
   }, ["title", "body"]),
   define("draft_comment", "Write a comment on a PR or issue. The user gets a card with it and posts it with one tap. Use it again to change the draft.", {
-    repo, number, body: { type: "string", description: "What the user wants to say, in English unless they want another language" },
+    repo, number, body: { type: "string", description: "What the user wants to say, and nothing more. Translate it to English, unless they ask for another language." },
   }, ["number", "body"]),
 ];
 
