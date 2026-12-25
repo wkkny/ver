@@ -4,7 +4,10 @@ import { createChatStore } from "../src/chat-store.ts";
 import { createListener, PROBLEMS } from "../src/listen.ts";
 import { createSarvam, SarvamError } from "../src/sarvam.ts";
 import { createTranscriber } from "../src/speech-to-text.ts";
-import { ALICE, openTestDatabase } from "./support.ts";
+import { createSettings } from "../src/settings.ts";
+import { createSpeaker, measure, toSpokenText } from "../src/text-to-speech.ts";
+import { createVoiceTools } from "../src/voice-tools.ts";
+import { ALICE, BOB, openTestDatabase } from "./support.ts";
 
 const audio = new Blob(["sound"], { type: "audio/ogg" });
 
@@ -77,4 +80,52 @@ test("listening checks the length and the daily limit before it costs anything",
   await store.start(ALICE, 1);
   assert.match(((await listen(ALICE, voice)) as { problem: string }).problem, /all 1 of today's messages/);
   assert.equal(used, 2);
+});
+
+/** A tiny Ogg file: a page with the two header packets, then one with the sound. */
+function ogg(packets: number[], samples: number) {
+  const page = (sizes: number[], position: number) => {
+    const segments = sizes.flatMap((size) => [...Array(Math.floor(size / 255)).fill(255), size % 255]);
+    const header = Buffer.alloc(27);
+    header.write("OggS");
+    header.writeBigInt64LE(BigInt(position), 6);
+    header[26] = segments.length;
+    return Buffer.concat([header, Buffer.from(segments), Buffer.alloc(sizes.reduce((a, b) => a + b, 0))]);
+  };
+  return Buffer.concat([page([19, 60], 0), page(packets, samples)]);
+}
+
+test("measures a voice note for Discord", () => {
+  const { seconds, waveform } = measure(ogg([100, 300, 200], 96_000));
+  assert.equal(seconds, 2);
+  assert.deepEqual([...Buffer.from(waveform, "base64")], [0, 255, 128]);
+  assert.equal(Buffer.from(measure(ogg(Array(200).fill(100), 48_000)).waveform, "base64").length, 200);
+  assert.throws(() => measure(Buffer.from("not audio")), SarvamError);
+});
+
+test("speaks each language with its own voice, in the format Discord plays", async () => {
+  const bodies: any[] = [];
+  const speak = createSpeaker(async (path, body) => (assert.equal(path, "/text-to-speech"), bodies.push(body), { audios: [ogg([10], 48_000).toString("base64")] }));
+  for (const text of ["Done!", "कल 9 बजे bill का reminder", "நாளை phone செய்", "ପଠାନ୍ତୁ"]) assert.equal((await speak(text)).seconds, 1);
+  assert.deepEqual(bodies.map((body) => body.language_code), ["en-IN", "hi-IN", "ta-IN", "od-IN"]);
+  assert.deepEqual([bodies[0].model, bodies[0].output_audio_codec, bodies[0].speech_sample_rate], ["bulbul:v4-flash", "opus", "48000"]);
+  await assert.rejects(speak("```\ncode\n```"), SarvamError);
+});
+
+test("reads out words, not symbols, links or code", () => {
+  assert.equal(toSpokenText("**Two** things 🎉:\n- [#42 Fix login](https://a.b/42)\n- run `pnpm test`\n```\nx = 1\n```\nOK?"),
+    "Two things :\n42 Fix login.\nrun pnpm test.\nOK?");
+  const long = toSpokenText("One sentence here. ".repeat(300));
+  assert.ok(long.length <= 2_400 && long.endsWith("here."));
+});
+
+test("a user can change when replies are spoken, and only their own", async () => {
+  const { asUser } = await openTestDatabase();
+  const settings = createSettings(asUser);
+  const tools = createVoiceTools(settings);
+  for (const id of [ALICE, BOB]) await createChatStore(asUser).ensureUser(id);
+  assert.match(((await tools.run(ALICE, "set_voice_replies", { when: "loudly" })) as any).problem, /Use one of/);
+  await tools.run(ALICE, "set_voice_replies", { when: "never" });
+  assert.deepEqual([await settings.get(ALICE), await settings.get(BOB)], [{ voiceReplies: "never" }, { voiceReplies: "when_spoken" }]);
+  assert.match(await tools.describe(ALICE), /only when asked/);
 });

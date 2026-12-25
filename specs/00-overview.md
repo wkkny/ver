@@ -55,6 +55,7 @@ Both use the same agent and data.
 | 06 | Prepared work, approvals, standing permissions | To write |
 | 07 | Mac app | To write |
 | [08](08-voice-messages.md) | Understanding voice messages | Built |
+| [09](09-voice-replies.md) | Voice replies | Built |
 
 ## Decisions
 
