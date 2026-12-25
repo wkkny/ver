@@ -9,6 +9,7 @@ import { createPoller } from "../src/github/poller.ts";
 import type { Triage } from "../src/github/triage.ts";
 import { createGitHubTools } from "../src/github/tools.ts";
 import { createKeyedQueue } from "../src/queue.ts";
+import type { Chat } from "../src/sarvam.ts";
 import { createSettings } from "../src/settings.ts";
 import { createReminders } from "../src/reminders/reminders.ts";
 
@@ -35,6 +36,9 @@ export class FakeGitHub {
   access = new Map<string, string[]>();
   failure: GitHubError | undefined;
   logs = new Map<string, string>();
+  files: Node[] = [{ filename: "session.ts", patch: "+throw" }];
+  posts: { login: string; path: string; body: any }[] = [];
+  postFailure: GitHubError | undefined;
   clock = Date.now();
 
   /** GitHub's time moves forward with every change. */
@@ -86,8 +90,17 @@ export class FakeGitHub {
         if (path === "/user") return { id: login.length, login };
         if (path.startsWith("/user/installations?")) return { installations: [{ id: 1 }] };
         if (path.startsWith("/user/installations/1/")) return { repositories: (this.access.get(login) ?? []).map((full_name) => ({ full_name })) };
-        if (path.includes("/files")) return [{ filename: "session.ts", patch: "+throw" }];
+        const pull = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(path);
+        const node = pull && visible(pull[1]!) && this.items.get(`${pull[1]}#${pull[2]}`);
+        if (node) return { title: node.title, body: "Fixes login", user: node.author, state: isOpen(node) ? "open" : "closed", head: { sha: node.headRefOid }, changed_files: 1 };
+        if (path.includes("/files")) return this.files;
         throw new GitHubError("missing", path);
+      },
+      post: async (path, body) => {
+        guard();
+        if (this.postFailure) throw this.postFailure;
+        this.posts.push({ login, path, body });
+        return { html_url: "https://github.com/new" };
       },
       text: async (path) => {
         guard();
@@ -127,7 +140,7 @@ export class FakeGitHub {
   };
 }
 
-export async function setupGitHub(signIn: Partial<SignIn> = {}, triage?: Triage) {
+export async function setupGitHub(signIn: Partial<SignIn> = {}, triage?: Triage, chat: Chat = async () => ({ text: "Looks right.\n- `throw` has no message.", toolCalls: [] })) {
   const { transaction, asUser } = await openTestDatabase();
   const github = new FakeGitHub();
   github.access.set("alice", ["alice/my-app"]).set("bob", ["alice/my-app"]);
@@ -146,7 +159,7 @@ export async function setupGitHub(signIn: Partial<SignIn> = {}, triage?: Triage)
     asUser, transaction, connections, outbox, exclusive, invited: new Set([ALICE, BOB]), logError, ...(triage && { triage }), now: () => Date.now() + offset,
   });
   let poller = makePoller();
-  const tools = createGitHubTools({ asUser, connections, outbox, exclusive });
+  const tools = createGitHubTools({ asUser, connections, outbox, exclusive, chat });
 
   for (const [id, login] of [[ALICE, "alice"], [BOB, "bob"]] as const) {
     await asUser(id, async (query) => {

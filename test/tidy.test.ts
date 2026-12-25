@@ -4,7 +4,7 @@ import { createButtonHandler } from "../src/buttons.ts";
 import type { EditCard } from "../src/cards.ts";
 import { createChatStore } from "../src/chat-store.ts";
 import { createReminders, createdCard } from "../src/reminders/reminders.ts";
-import { createTidy } from "../src/reminders/tidy.ts";
+import { createTidy } from "../src/tidy.ts";
 import { ALICE, BOB, setupGitHub } from "./support.ts";
 
 async function setup() {

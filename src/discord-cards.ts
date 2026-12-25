@@ -36,7 +36,7 @@ export function renderCard(cardId: string, original: Card, tapped: number[] = []
   }
 
   const embed = new EmbedBuilder().setTitle(clip(card.title, 256)).setColor(card.tone ? COLOURS[card.tone] : DEFAULT_COLOUR);
-  const text = [...card.lines, ...outcome].join("\n");
+  const text = card.quote === undefined ? [...card.lines, ...outcome].join("\n") : [card.lines.join("\n"), card.quote, ...outcome].join("\n\n");
   if (text) embed.setDescription(clip(text, 4096));
   if (card.url) embed.setURL(card.url);
   if (card.footer) embed.setFooter({ text: clip(card.footer, 2048) });

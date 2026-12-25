@@ -8,16 +8,21 @@ const LOGIN = "https://github.com/login";
 export class GitHubError extends Error {
   kind: "auth" | "rate" | "missing" | "down";
   retryAt: number | undefined;
-  constructor(kind: GitHubError["kind"], detail: string, retryAt?: number) {
+  /** The HTTP status, if GitHub answered. */
+  status: number | undefined;
+  constructor(kind: GitHubError["kind"], detail: string, retryAt?: number, status?: number) {
     super(`GitHub: ${detail}`);
     this.kind = kind;
     this.retryAt = retryAt;
+    this.status = status;
   }
 }
 
 export type GitHub = {
   rest: (path: string) => Promise<any>;
   text: (path: string) => Promise<string>;
+  /** Changes something on GitHub. Only call this after the user tapped to approve it. */
+  post: (path: string, body: object) => Promise<any>;
   graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>;
 };
 
@@ -34,8 +39,8 @@ async function call(fetchFn: typeof fetch, url: string, init: RequestInit) {
   const limited = headers.get("retry-after") !== null || headers.get("x-ratelimit-remaining") === "0";
   if (status === 429 || (status === 403 && limited)) throw new GitHubError("rate", `HTTP ${status}`, retryAt(headers));
   if (status === 401) throw new GitHubError("auth", "HTTP 401");
-  if ([403, 404, 410, 451].includes(status)) throw new GitHubError("missing", `HTTP ${status}`);
-  throw new GitHubError("down", `HTTP ${status}`);
+  if ([403, 404, 410, 451].includes(status)) throw new GitHubError("missing", `HTTP ${status}`, undefined, status);
+  throw new GitHubError("down", `HTTP ${status}`, undefined, status);
 }
 
 function retryAt(headers: Headers) {
@@ -60,6 +65,7 @@ export function createGitHub(token: string, fetchFn: typeof fetch = fetch): GitH
   return {
     rest: async (path) => read((await call(fetchFn, API + path, { headers })).json()),
     text: async (path) => read((await call(fetchFn, API + path, { headers })).text()),
+    post: async (path, body) => read((await call(fetchFn, API + path, { method: "POST", headers, body: JSON.stringify(body) })).json()),
     async graphql(query, variables = {}) {
       const response = await call(fetchFn, `${API}/graphql`, { method: "POST", headers, body: JSON.stringify({ query, variables }) });
       const { data, errors } = await read<any>(response.json());

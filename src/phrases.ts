@@ -35,6 +35,14 @@ export const PHRASES = [
   "Watching {what}.", "{n} open now.", "Stop watching", "Stopped watching.", "I've stopped watching it.", "I can't find #{n} any more",
   "Which repo did you mean?", "If it isn't here, give me access to it on GitHub first.", "Explain failed checks", "Review #{n}", "Why checks failed on #{n}",
   "I can't get the log for this check, so I won't guess at the cause.", "Open it on GitHub to see what happened.",
+  // Drafts
+  "Post this review on #{n}?", "Approve #{n}?", "Ask for changes on #{n}?", "Post this comment on #{n}?", "Create this issue?",
+  "Post review", "Approve PR", "Ask for changes", "Post comment", "Create issue", "Discard", "Draft a review",
+  "Nothing is posted until you tap.", "This draft expires in 24 hours.", "This PR is long, so I only read part of the changes.",
+  "Posted on GitHub.", "Discarded.", "Nothing was posted.", "This draft expired, so nothing was posted.", "Ask me to prepare it again.",
+  "There's a newer draft, so nothing was posted.", "This PR has new commits, so nothing was posted.", "Ask me for a new review.",
+  "GitHub didn't allow this, so nothing was posted.", "Give Ver write access to issues and PRs, then try again.", "GitHub refused this, so nothing was posted.",
+  "GitHub didn't answer, so I can't tell if this was posted.", "Check there first.", "#{n} is closed.",
   // Connecting GitHub
   "Connect GitHub", "Reconnect", "Choose repos", "Open GitHub", "Try again", "Disconnect", "Disconnect GitHub?", "Connected to GitHub as {who}",
   "This deletes your GitHub sign-in, watches and alerts from Ver.", "Disconnected.", "Your GitHub data is deleted from Ver.",

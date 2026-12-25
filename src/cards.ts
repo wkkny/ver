@@ -1,4 +1,5 @@
 import type { AsUser, Query, Transaction } from "./db.ts";
+import type { PostAction } from "./github/drafts.ts";
 import type { WatchRequest } from "./github/watches.ts";
 import type { FailedCheck } from "./github/items.ts";
 import { createKeyedQueue } from "./queue.ts";
@@ -16,6 +17,9 @@ export type Action =
   | { type: "unmute"; repo: string | null; number: number }
   | { type: "stop_watch"; id: string }
   | { type: "reminder_delete"; id: string }
+  | PostAction
+  | { type: "discard" }
+  | { type: "draft_review"; repo: string; number: number }
   | { type: "explain"; repo: string; number: number; sha: string; checks: FailedCheck[] };
 
 export type Button = { label: string; url: string } | { label: string; action: Action; style?: "main" | "good" | "danger" };
@@ -35,14 +39,16 @@ export type Tone = "good" | "bad" | "warning";
 export type Card = Controls & {
   title: string;
   lines: string[];
+  /** Text shown below the lines exactly as it is, never translated, such as a draft. */
+  quote?: string;
   /** Sends an ordinary message with this text instead of a card. */
   text?: string;
   url?: string;
   footer?: string;
   /** Sets the colour of the card's edge. */
   tone?: Tone;
-  /** Left out for GitHub, whose cards are deleted when the user disconnects it. */
-  topic?: "reminder";
+  /** Every card except a reminder is deleted when the user disconnects GitHub. */
+  topic?: "reminder" | "draft";
   /** Only one button or option can be used. */
   pickOne?: boolean;
 };

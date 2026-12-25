@@ -2,10 +2,11 @@ import type { Button, Card, Outbox } from "../cards.ts";
 import type { AsUser } from "../db.ts";
 import type { KeyedQueue } from "../queue.ts";
 import { defineTool as define, ResultWithControls, type Toolset } from "../tools.ts";
-import type { ToolDefinition } from "../sarvam.ts";
+import type { Chat, ToolDefinition } from "../sarvam.ts";
 import { inIndia, parseIndiaTime } from "../time.ts";
 import { GitHubError, type GitHub } from "./api.ts";
 import type { Connections } from "./connection.ts";
+import { draftCard, draftKey, EXPIRED, latestDraft, loadPullRequest, MAX_BODY, MAX_TITLE, newIssueKey, postDraft, REPLACED, writeReview, type PostAction, type PostResult, type Verdict } from "./drafts.ts";
 import { loadEvidence, NO_LOG } from "./explain.ts";
 import { listRepos, loadItems, refKey, search } from "./items.ts";
 import { describeWatch, loadMutes, loadWatches, mute, sameRepo, startWatch, stopWatches, unmute, type WatchKind, type WatchRequest } from "./watches.ts";
@@ -34,13 +35,31 @@ export const GITHUB_TOOLS: ToolDefinition[] = [
   define("unmute_alerts", "End mutes now. Leave out repo and number to unmute everything.", { repo, number }),
   define("what_needs_me", "List GitHub work waiting for the user now: PRs to review, their own PRs with problems, and issues assigned to them.", { repo }),
   define("read_failed_checks", "Get the log and code changes for failed checks on a PR, to explain why they failed.", { repo, number }, ["number"]),
+  define("draft_review", "Read a PR and write a review of it. The user gets a card with the review and posts it with one tap. Use it again to change the draft.", {
+    repo, number,
+    verdict: { type: "string", enum: ["comment", "approve", "request_changes"], description: "Only use approve or request_changes if the user said so. Leave out when only changing the text of a draft." },
+    wishes: { type: "string", description: "What the user wants in the review, or wants changed in the last draft" },
+  }, ["number"]),
+  define("draft_issue", "Write a new GitHub issue. The user gets a card with it and creates it with one tap. Only use facts the user gave. If they named no repo, still call it without one: the result says whether to ask.", {
+    repo,
+    title: { type: "string", description: "Short and specific, in English unless the user wants another language" },
+    body: { type: "string", description: "The issue in Markdown, in English unless the user wants another language. Say what is wrong or wanted. Don't invent steps, versions or causes." },
+    replaces: { type: "string", description: "When changing an issue draft, the draft ID it replaces" },
+  }, ["title", "body"]),
+  define("draft_comment", "Write a comment on a PR or issue. The user gets a card with it and posts it with one tap. Use it again to change the draft.", {
+    repo, number, body: { type: "string", description: "What the user wants to say, in English unless they want another language" },
+  }, ["number", "body"]),
 ];
+
+const DRAFT_SENT = "A card with the whole draft and a button to post it was sent. Nothing is on GitHub until the user taps it. Tell them it's ready in one short sentence, and don't repeat the draft.";
 
 type Options = {
   asUser: AsUser;
   connections: Connections;
   outbox: Outbox;
   exclusive: KeyedQueue;
+  /** Writes PR reviews. */
+  chat: Chat;
 };
 
 type Args = Record<string, any>;
@@ -49,7 +68,7 @@ const NOT_CONNECTED = new ResultWithControls(
   { buttons: [{ label: "Connect GitHub", style: "main", action: { type: "connect" } }] },
 );
 
-export function createGitHubTools({ asUser, connections, outbox, exclusive }: Options) {
+export function createGitHubTools({ asUser, connections, outbox, exclusive, chat }: Options) {
   /** Finds the repo the user meant. With no exact match, returns the closest names. */
   function matchRepo(name: string, repos: string[]): { repo: string } | { closest: string[] } {
     const wanted = name.toLowerCase().trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
@@ -68,6 +87,26 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
     const result = await startWatch(asUser, github, userId, request, new Set(repos));
     if ("problem" in result) return result;
     return { started: describeWatch(result.watch), open_now: result.open, ...(result.item && { title: result.item.title }) };
+  }
+
+  /** Without a name, the only connected repo is meant. */
+  async function findRepo(github: GitHub, name: unknown): Promise<{ repo: string } | { problem: string; repos: string[] }> {
+    const repos = await listRepos(github);
+    const match = name ? matchRepo(String(name), repos) : repos.length === 1 ? { repo: repos[0]! } : { closest: repos.slice(0, 10) };
+    return "repo" in match ? match : { problem: "Ask which repo.", repos: match.closest };
+  }
+
+  async function prepareReview(userId: string, github: GitHub, login: string, repo: string, number: number, wanted?: Verdict, wishes?: string) {
+    const pr = await loadPullRequest(github, repo, number);
+    if (!pr.open) return { problem: `#${number} is closed.` };
+    const key = draftKey("review", repo, number);
+    const last = wishes ? (await latestDraft(asUser, userId, key))?.draft : undefined;
+    const previous = last?.kind === "review" && last.sha === pr.sha ? last : undefined; // New commits need a new review.
+    const verdict = wanted ?? previous?.verdict ?? "comment";
+    if (verdict !== "comment" && pr.author.toLowerCase() === login.toLowerCase()) return { problem: "GitHub doesn't let people approve or ask for changes on their own PR. Offer a review that only comments." };
+    const body = await writeReview(chat, pr, verdict, wishes, previous?.body);
+    await outbox.post(userId, draftCard({ kind: "review", repo, number, body, verdict, sha: pr.sha }, key, { about: pr.title.slice(0, 200), partial: pr.partial }));
+    return { drafted: `review of ${repo}#${number}`, verdict, note: DRAFT_SENT };
   }
 
   const tools: Record<string, (userId: string, args: Args) => Promise<unknown>> = {
@@ -191,6 +230,7 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
       ]);
       const failing = mine!.map((ref) => items.get(refKey(ref))).filter((item) => item?.sha && item.checks?.failed.length);
       const toReview = show(reviews).slice(0, 4).map(({ item, url }): Button => ({ label: `Review #${item.split("#")[1]}`, url }));
+      const reviewable = reviews!.map((ref) => items.get(refKey(ref))).filter((item) => item !== undefined);
       const result = {
         waiting_for_your_review: show(reviews),
         your_prs_with_problems: myPRs.filter((pr) => pr.notes.length),
@@ -200,15 +240,21 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
       if (!failing.length && !toReview.length) return result;
       return new ResultWithControls(result, {
         ...(toReview.length && { buttons: toReview }),
-        ...(failing.length && {
-          menus: [{
+        menus: [
+          ...(reviewable.length ? [{
+            placeholder: "Draft a review",
+            options: reviewable.map((item) => ({
+              label: `#${item.number} ${item.title}`, description: item.repo, action: { type: "draft_review" as const, repo: item.repo, number: item.number },
+            })),
+          }] : []),
+          ...(failing.length ? [{
             placeholder: "Explain failed checks",
             options: failing.map((item) => ({
               label: `#${item!.number} ${item!.title}`, description: item!.repo,
               action: { type: "explain" as const, repo: item!.repo, number: item!.number, sha: item!.sha!, checks: item!.checks!.failed.slice(0, 5) },
             })),
-          }],
-        }),
+          }] : []),
+        ],
       });
     },
 
@@ -226,6 +272,47 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
       if (!item.checks.failed.length) return { title: item.title, checks: "All passed." };
       const evidence = await loadEvidence(connection.github, match.repo, pr, item.checks.failed);
       return { title: item.title, failed: item.checks.failed.map((check) => check.name), ...(evidence ?? { problem: NO_LOG }) };
+    },
+
+    async draft_review(userId, args) {
+      const connection = await connections.get(userId);
+      if (!connection) return NOT_CONNECTED;
+      const pr = toNumber(args.number);
+      if (!pr) return { problem: "Ask which PR number." };
+      const found = await findRepo(connection.github, args.repo);
+      if ("problem" in found) return found;
+      const verdict = ["comment", "approve", "request_changes"].includes(args.verdict) ? args.verdict as Verdict : undefined;
+      return prepareReview(userId, connection.github, connection.login, found.repo, pr, verdict, args.wishes ? String(args.wishes) : undefined);
+    },
+
+    async draft_issue(userId, args) {
+      const connection = await connections.get(userId);
+      if (!connection) return NOT_CONNECTED;
+      const title = String(args.title ?? "").trim();
+      const body = String(args.body ?? "").trim();
+      if (!title || title.length > MAX_TITLE || body.length > MAX_BODY) return { problem: `Use a title of up to ${MAX_TITLE} characters and a body of up to ${MAX_BODY}.` };
+      const found = await findRepo(connection.github, args.repo);
+      if ("problem" in found) return found;
+      const replaced = args.replaces ? await latestDraft(asUser, userId, String(args.replaces)) : undefined;
+      const key = replaced?.key ?? newIssueKey();
+      await outbox.post(userId, draftCard({ kind: "issue", repo: found.repo, title, body }, key));
+      return { draft_id: key, drafted: `issue in ${found.repo}`, note: DRAFT_SENT };
+    },
+
+    async draft_comment(userId, args) {
+      const connection = await connections.get(userId);
+      if (!connection) return NOT_CONNECTED;
+      const wanted = toNumber(args.number);
+      const body = String(args.body ?? "").trim();
+      if (!wanted) return { problem: "Ask which PR or issue number." };
+      if (!body || body.length > MAX_BODY) return { problem: `Use a comment of up to ${MAX_BODY} characters.` };
+      const found = await findRepo(connection.github, args.repo);
+      if ("problem" in found) return found;
+      const ref = { repo: found.repo, number: wanted };
+      const item = (await loadItems(connection.github, [ref])).get(refKey(ref));
+      if (!item) return { problem: `There is no #${wanted} in ${found.repo}.` };
+      await outbox.post(userId, draftCard({ kind: "comment", ...ref, body }, draftKey("comment", found.repo, wanted), { about: item.title.slice(0, 200) }));
+      return { drafted: `comment on ${found.repo}#${wanted}`, note: DRAFT_SENT };
     },
   };
 
@@ -282,6 +369,32 @@ export function createGitHubTools({ asUser, connections, outbox, exclusive }: Op
         const repos = await listRepos(connection.github);
         if (!repos.some((name) => sameRepo(name, request.repo))) return { problem: "I can't see that repo any more." };
         return watch(userId, connection.github, request, repos);
+      }),
+
+    /** Posts a draft after the user tapped its button. */
+    post: (userId: string, { key, expires, draft }: PostAction): Promise<PostResult> =>
+      exclusive(userId, async () => {
+        if (new Date(expires) <= new Date()) return { text: EXPIRED, closed: true };
+        if ((await latestDraft(asUser, userId, key))?.expires !== expires) return { text: REPLACED, closed: true };
+        try {
+          const connection = await connections.get(userId);
+          if (!connection) return { text: "GitHub needs you to sign in again.", closed: false };
+          return await postDraft(connection.github, draft);
+        } catch (error) {
+          if (!(error instanceof GitHubError)) throw error;
+          if (error.kind === "auth") {
+            await connections.markBroken(userId);
+            return { text: "GitHub needs you to sign in again.", closed: false };
+          }
+          return { text: "That didn't work. Try again in a minute.", closed: false };
+        }
+      }),
+
+    /** Writes a review for a PR the user picked from a list. */
+    draftReview: (userId: string, repo: string, number: number): Promise<{ problem?: string }> =>
+      exclusive(userId, async () => {
+        const connection = await connections.get(userId);
+        return connection ? prepareReview(userId, connection.github, connection.login, repo, number) : { problem: "GitHub needs you to sign in again." };
       }),
 
     async describe(userId: string): Promise<string> {

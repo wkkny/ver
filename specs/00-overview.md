@@ -52,7 +52,7 @@ Both use the same agent and data.
 | [03](03-github-watch.md) | GitHub watching | In review |
 | [04](04-reminders.md) | Reminders, daily briefing, Hacker News | Reminders in review, rest to write |
 | 05 | Gmail rundown | To write |
-| 06 | Prepared work, approvals, standing permissions | To write |
+| [06](06-approvals.md) | Prepared work, approvals, standing permissions | GitHub drafts built, rest to write |
 | 07 | Mac app | To write |
 | [08](08-voice-messages.md) | Understanding voice messages | Built |
 | [09](09-voice-replies.md) | Voice replies | Built |
