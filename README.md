@@ -22,6 +22,7 @@ Working today: chat with Ver by Discord DM, in English, Hinglish or 10 Indian la
 | Sarvam Translate | Writes drafts in any of India's 22 scheduled languages, such as a message to your landlord | [`src/language-tools.ts`](src/language-tools.ts) |
 | Sarvam Prism (Decisions API) | Decides which GitHub alerts are worth interrupting you for, and whether "ho gaya" means a reminder is done | [`src/github/triage.ts`](src/github/triage.ts), [`src/reminders/replies.ts`](src/reminders/replies.ts) |
 | Document AI (Extract) | Reads a photo or PDF of a bill or notice, and finds what you have to do, by when and for how much | [`src/documents.ts`](src/documents.ts) |
+| Token Factory (Gemma 4 31B) | Takes over in the middle of a reply when Sarvam 105B is slow or down | [`src/sarvam.ts`](src/sarvam.ts) |
 | Transliteration | Switches between a language's own script and Latin letters, for reading and for speech | [`src/translate.ts`](src/translate.ts) |
 
 ### Languages
